@@ -151,9 +151,22 @@ every backup run:
 | Read/write | write a small random file, `sync`, drop caches, read it back, compare checksums | Failing flash |
 | Free space | `df --output=pcent /mnt/backup` | Drive full |
 | Filesystem errors | `sudo tune2fs -l <partition> \| grep 'FS Error count'` (only shown when errors have occurred) | Corruption detected |
-| Kernel I/O errors | `journalctl -k --since -1day \| grep -iE 'I/O error\|ext4-fs error'` | Failing drive or cable |
+| Kernel I/O errors | `journalctl -k --since -1day \| grep -iE 'I/O error\|ext4-fs error'`, counted only since the current mount | Failing drive or cable |
 
 Any failed check aborts the backup and sends an alert.
+
+**If the drive drops off USB** (kernel log: `device descriptor read … error -110`, `USB disconnect`, then I/O errors and
+*Remounting filesystem read-only*): cheap flash drives can hang under sustained writes. Unplug and replug it, then:
+
+```bash
+sudo e2fsck -f -y /dev/sdX1                  # repair after the aborted journal (unmounted!)
+sudo mount /mnt/backup                       # from fstab
+sudo systemctl start backup-verify.service   # re-read and check every archive
+sudo systemctl start backup.service          # catch up on the missed backup
+```
+
+The I/O-error check counts only errors since the current mount, so the run works right after this. If the drive drops
+off again, replace it: a small USB SSD, or a high-endurance card in a USB reader, handles daily writes better.
 
 Example drive: [SanDisk Cruzer Fit 16 GB](../devices/usb-storage/sandisk-cruzer-fit-16gb/README.md).
 
@@ -205,7 +218,7 @@ Settings (paths, retention, free-space threshold) are variables at the top of th
 `smart-home-backup run`. Every step aborts the run on failure and records the failed step in the metrics:
 
 1. **Drive health** (the checks from [Health checks](#health-checks-for-backup-jobs)): mounted and marked, not
-   read-only, ≥ 20% free, no ext4 errors, no kernel I/O errors in the last 24 h, 4 MiB write → read-back → checksum.
+   read-only, ≥ 20% free, no ext4 errors, no kernel I/O errors in the last 24 h (since the current mount), 4 MiB write → read-back → checksum.
 2. **HA DB snapshot** with `sqlite3 .backup`, checked with `PRAGMA quick_check`.
 3. **Archive**: `tar` the included paths (excluding the live DB) + append the snapshot under the DB's original path,
    compress with zstd.

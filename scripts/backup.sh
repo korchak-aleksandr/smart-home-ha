@@ -78,7 +78,12 @@ check_drive() {
   if tune2fs -l "$dev" 2>/dev/null | grep -q "^FS Error count"; then false; fi
   STEP="drive_io_errors"
   local disk; disk=$(lsblk -no PKNAME "$dev" | head -1)
-  if journalctl -k --since "-24h" --no-pager -q | grep -E "(I/O error|EXT4-fs error)" | grep -q "${disk:-__none__}"; then false; fi
+  # Kernel I/O errors of this disk in the last 24 h, but only since the current mount: after a re-plug, fsck and
+  # mount, older errors have been dealt with.
+  local since="-24h" mounted
+  mounted=$(date -d "$(tune2fs -l "$dev" 2>/dev/null | sed -n 's/^Last mount time: *//p')" +%s 2>/dev/null || echo 0)
+  if [ "$mounted" -gt "$(( $(date +%s) - 86400 ))" ]; then since="@$mounted"; fi
+  if journalctl -k --since "$since" --no-pager -q | grep -E "(I/O error|EXT4-fs error)" | grep -q "${disk:-__none__}"; then false; fi
   STEP="drive_read_write"
   local t="$BACKUP_MNT/.rwtest" a b
   head -c 4M /dev/urandom > "$WORK_DIR/rwtest"
