@@ -50,8 +50,7 @@ After power-on, give the CO₂ reading a few hours to settle before trusting it.
 - **one rule:** the display is on only if the TV isn't on **and** it's outside quiet hours. Two separate automations
   would fight (the TV turned off at night would light the display);
 - re-evaluated when the TV changes state, when the sensor comes back after a power cut (it restarts with the display
-  on), at the start and end of quiet hours, when the hours are changed, and at HA start;
-- quiet hours are two helpers (`input_datetime.quiet_hours_start` / `_end`) set in the HA UI, so the real schedule
-  stays out of git. A window across midnight (e.g. 23:00–07:00) works too.
+  on), when quiet hours start or end, and at HA start;
+- quiet hours: the shared schedule helper `schedule.quiet_hours` ([06, quiet hours](../../../docs/06-home-assistant.md#11-quiet-hours)).
 
 Needs a TV integration, see [TVs](../../../docs/devices/tv.md).

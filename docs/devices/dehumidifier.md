@@ -28,6 +28,10 @@ Power, target humidity, current humidity, mode, fan speed, tank full, timer, chi
 status. Typical automations: run when humidity rises above a threshold (from the device's own sensor or an air quality
 monitor), notify when the tank is full.
 
+Run it from a **room air monitor** if the device's own sensor is off (it sits in the device's airflow), and use two
+thresholds (on at a higher value, off at a lower one) so that it runs in long sessions instead of switching on and off
+around one value. Example: [humidity control with quiet hours](../../devices/dehumidifier/life-tuya-20l/README.md#automatic-control-by-a-room-monitor).
+
 ## Examples
 
 - [LIFE Tuya Wi-Fi Dehumidifier 20L](../../devices/dehumidifier/life-tuya-20l/README.md): Tuya Local, local (`eberg_rico_r12e2` description)

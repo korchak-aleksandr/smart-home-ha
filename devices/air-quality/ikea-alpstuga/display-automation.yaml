@@ -1,22 +1,11 @@
 # Home Assistant package: the sensor's display is off while the TV is on and during quiet hours, on otherwise.
 # Example for one setup (IKEA ALPSTUGA + LG webOS TV); install to homeassistant/config/packages/alpstuga_display.yaml
-# (package file names must be slugs). Replace the two entity IDs with yours.
+# (package file names must be slugs). Replace the entity IDs with yours.
 #
 # One rule instead of two automations, so they never fight (e.g. the TV turned off at night must not light the display):
-#   display on  ⇔  TV not on  AND  now outside quiet hours
-# Quiet hours are two helpers set in the HA UI (entity → time), not here: real daily schedules stay out of git.
-
-input_datetime:
-  quiet_hours_start:
-    name: Quiet hours start
-    has_date: false
-    has_time: true
-    icon: mdi:weather-night
-  quiet_hours_end:
-    name: Quiet hours end
-    has_date: false
-    has_time: true
-    icon: mdi:weather-sunny
+#   display on  ⇔  TV not on  AND  quiet hours off
+# Quiet hours: the shared schedule helper schedule.quiet_hours (Settings → Helpers → Schedule), created in the HA UI so
+# the real daily routine stays out of git. See docs/06-home-assistant.md#quiet-hours.
 
 automation:
   - id: alpstuga_display_tv_quiet_hours
@@ -26,16 +15,13 @@ automation:
     triggers:
       - trigger: state
         entity_id: media_player.tv              # ← REPLACE: your TV
-      - trigger: time
-        at: input_datetime.quiet_hours_start
-      - trigger: time
-        at: input_datetime.quiet_hours_end
+        to: ~                                   # state changes only, not attribute updates
       - trigger: state                          # the sensor came back after a power cut (display on by default)
         entity_id: switch.alpstuga_display      # ← REPLACE: your sensor's display switch (no loop: see conditions)
-      - trigger: state                          # new quiet hours apply right away
-        entity_id:
-          - input_datetime.quiet_hours_start
-          - input_datetime.quiet_hours_end
+        to: ~
+      - trigger: state                          # `to` set: attribute-only changes (e.g. next_event at midnight) don't fire
+        entity_id: schedule.quiet_hours
+        to: ["on", "off"]
       - trigger: homeassistant
         event: start
       - trigger: event                          # and after automations are reloaded
@@ -43,17 +29,10 @@ automation:
     variables:
       display: switch.alpstuga_display          # ← REPLACE: your sensor's display switch
       tv_on: "{{ states('media_player.tv') not in ['off', 'standby', 'unavailable', 'unknown'] }}"
-      quiet: >-
-        {%- set s = states('input_datetime.quiet_hours_start') -%}
-        {%- set e = states('input_datetime.quiet_hours_end') -%}
-        {%- set t = now().strftime('%H:%M:%S') -%}
-        {%- if s in ['unknown', 'unavailable'] or e in ['unknown', 'unavailable'] or s == e -%} false
-        {%- elif s < e -%} {{ s <= t < e }}
-        {%- else -%} {{ t >= s or t < e }}
-        {%- endif -%}
+      quiet: "{{ is_state('schedule.quiet_hours', 'on') }}"
       want_on: "{{ not tv_on and not quiet }}"
     conditions:
-      # Only act if the display isn't already where it should be (no needless commands to the device).
+      # Only act if the display isn't already where it should be (no needless commands, no loops).
       - condition: template
         value_template: "{{ is_state(display, 'on') != want_on }}"
     actions:

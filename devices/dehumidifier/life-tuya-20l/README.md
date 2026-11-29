@@ -36,6 +36,33 @@ anyone on the LAN who knows it can control the device. Never commit it.
 > account and gets a **new local key**, so Home Assistant loses it. Recovery: pair it again in Smart Life, then delete
 > and re-add it in Tuya Local.
 
+## Automatic control by a room monitor
+
+[`humidity-control.yaml`](humidity-control.yaml), a Home Assistant package (install to
+`homeassistant/config/packages/dehumidifier_control.yaml`). The device's own humidity sensor reads far too high, so
+an air monitor in the room ([Qingping CGS2](../../air-quality/qingping-cgs2/README.md)) decides:
+
+| When | What happens |
+|------|--------------|
+| room humidity rises to ≥ **on at** (64 %), it isn't quiet hours and someone is home | on, target **40 %**, fan speed **1** (written only if they differ): the device keeps drying, HA decides when to stop |
+| it's running and room humidity is ≤ **off at** (55 %) | off, also if it was turned on by hand |
+| quiet hours start | off; during [quiet hours](../../../docs/06-home-assistant.md#11-quiet-hours) nothing else happens, so it can be run by hand |
+| quiet hours end | on if ≥ *on at*; off if running and ≤ *off at*; in between it waits for *on at* |
+| everyone leaves (`zone.home` = 0) | off; nothing else while nobody is home (an "away" automation with other thresholds can take over later) |
+| someone comes home | same as quiet hours end |
+| the room monitor is unavailable | nothing |
+| the tank sensor reports full | no automatic start (this model doesn't report it; the check is there for devices that do) |
+
+- **Long sessions:** the gap between the thresholds (hysteresis) means one long run from 64 to 55 instead of switching
+  every few minutes around a single value.
+- A manual **off** is respected: it turns on again only when humidity crosses *on at* anew.
+- The thresholds are two helpers defined in the package: `input_number.dehumidifier_on_at` and `_off_at`. Change them
+  in the HA UI (entity → value); they apply right away. Assign them to the dehumidifier's area (and rename them in your
+  language) so that they show up next to it on the home page. Set them once after installing (the package has no initial
+  values, so HA keeps what you set across restarts).
+- Fan speed 1 = `fan.<name>` at 50 %, speed 2 = 100 %.
+- No full-tank stop from HA: the device stops by itself, and the tank state isn't reported (see below).
+
 ## Known limitations
 
 | Topic | Behavior |

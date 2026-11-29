@@ -1,0 +1,125 @@
+# Home Assistant package: run the dehumidifier in long sessions, controlled by a room air monitor's humidity
+# (its own sensor reads far too high), off during quiet hours.
+# Example for one setup (LIFE Tuya dehumidifier + Qingping CGS2); install to
+# homeassistant/config/packages/dehumidifier_control.yaml. Replace the entity IDs with yours.
+#
+#   rises to ≥ "on at"      → on, target 40 %, fan speed 1 (the device keeps drying; HA decides when to stop)
+#   while on, ≤ "off at"    → off (also if it was turned on by hand)
+#   quiet hours start       → off; during quiet hours nothing else happens, so it can be turned on by hand
+#   quiet hours end         → on if ≥ "on at", off if running and ≤ "off at"; in between it waits for "on at"
+#   everyone leaves         → off; while nobody is home nothing else happens (a separate "away" automation can take over)
+#   someone comes home      → same as quiet hours end
+#   room monitor unavailable → nothing happens (device stays as it is)
+#   tank reported full      → no automatic start (this model doesn't report it, but the check costs nothing)
+#   on start, target 40 % and speed 1 are set only if they differ
+# A manual "off" outside quiet hours is respected: it turns on again only when humidity crosses "on at" anew.
+#
+# The two thresholds are helpers below: change them in the HA UI (Settings → Helpers), this is the only place.
+# Quiet hours: the shared schedule helper schedule.quiet_hours, see docs/06-home-assistant.md#11-quiet-hours.
+
+input_number:
+  dehumidifier_on_at:
+    name: Dehumidifier on at
+    icon: mdi:water-percent-alert
+    min: 40
+    max: 85
+    step: 1
+    unit_of_measurement: "%"
+  dehumidifier_off_at:
+    name: Dehumidifier off at
+    icon: mdi:water-percent
+    min: 30
+    max: 80
+    step: 1
+    unit_of_measurement: "%"
+
+automation:
+  - id: dehumidifier_humidity_control
+    alias: "Dehumidifier: long sessions by the room monitor, off during quiet hours"   # and while nobody is home
+    description: "devices/dehumidifier/life-tuya-20l/humidity-control.yaml in the smart-home-ha repo"
+    mode: queued
+    max: 10
+    triggers:
+      - trigger: template                       # humidity crossed the "on" threshold upwards (← REPLACE the sensor)
+        value_template: >-
+          {{ states('sensor.spalnia_qingping_bedroom_humidity') | float(0)
+             >= states('input_number.dehumidifier_on_at') | float(101) }}
+        id: rose
+      - trigger: state                          # every new reading: is it time to stop?
+        entity_id: sensor.spalnia_qingping_bedroom_humidity   # ← REPLACE: your room monitor's humidity
+        to: ~
+        id: reading
+      - trigger: state                          # thresholds moved: apply them right away (a reading only triggers
+        entity_id:                              #   when its value changes)
+          - input_number.dehumidifier_on_at
+          - input_number.dehumidifier_off_at
+        to: ~
+        id: reading
+      - trigger: state                          # turned on (by hand or by this automation)
+        entity_id: humidifier.spalnia_dehumidifier            # ← REPLACE: your dehumidifier
+        to: "on"
+        id: turned_on
+      - trigger: state
+        entity_id: schedule.quiet_hours
+        to: "on"
+        id: quiet_start
+      - trigger: state
+        entity_id: schedule.quiet_hours
+        to: "off"
+        id: quiet_end
+      - trigger: state                          # everyone left (zone.home counts the persons at home)
+        entity_id: zone.home
+        to: "0"
+        id: away_start
+      - trigger: state                          # someone came home
+        entity_id: zone.home
+        from: "0"
+        id: away_end
+      - trigger: homeassistant
+        event: start
+        id: reading
+    variables:
+      dehumidifier: humidifier.spalnia_dehumidifier           # ← REPLACE
+      fan: fan.spalnia_dehumidifier                           # ← REPLACE: its fan entity (50 % = speed 1)
+      tank: binary_sensor.spalnia_dehumidifier_bak            # ← REPLACE: its tank-full sensor
+      target: 40
+      speed: 50
+      humidity: "{{ states('sensor.spalnia_qingping_bedroom_humidity') | float(none) }}"   # ← REPLACE
+      on_at: "{{ states('input_number.dehumidifier_on_at') | float(none) }}"
+      off_at: "{{ states('input_number.dehumidifier_off_at') | float(none) }}"
+      quiet: "{{ is_state('schedule.quiet_hours', 'on') }}"
+      away: "{{ states('zone.home') | int(1) == 0 }}"     # unknown counts as "someone is home"
+      paused: "{{ quiet or away }}"
+      running: "{{ is_state(dehumidifier, 'on') }}"
+      known: "{{ humidity is number and on_at is number and off_at is number }}"
+    actions:
+      - choose:
+          - alias: Quiet hours begin or everyone left → off
+            conditions: "{{ trigger.id in ['quiet_start', 'away_start'] and running }}"
+            sequence:
+              - action: humidifier.turn_off
+                target: { entity_id: "{{ dehumidifier }}" }
+          - alias: Dry enough → off
+            conditions: "{{ not paused and known and running and humidity <= off_at }}"
+            sequence:
+              - action: humidifier.turn_off
+                target: { entity_id: "{{ dehumidifier }}" }
+          - alias: Too humid → on, target 40 %, speed 1
+            conditions: >-
+              {{ trigger.id in ['rose', 'quiet_end', 'away_end'] and not paused and known and not running
+                 and humidity >= on_at and not is_state(tank, 'on') }}
+            sequence:
+              - action: humidifier.turn_on
+                target: { entity_id: "{{ dehumidifier }}" }
+              - delay: 3
+              - if: "{{ state_attr(dehumidifier, 'humidity') | int(0) != target }}"   # only write what differs
+                then:
+                  - action: humidifier.set_humidity
+                    target: { entity_id: "{{ dehumidifier }}" }
+                    data: { humidity: "{{ target }}" }
+                  - delay: 2
+              - if: "{{ state_attr(fan, 'percentage') | int(0) != speed }}"
+                then:
+                  - action: fan.set_percentage
+                    target: { entity_id: "{{ fan }}" }
+                    data: { percentage: "{{ speed }}" }

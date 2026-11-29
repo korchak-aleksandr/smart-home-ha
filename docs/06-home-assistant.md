@@ -365,6 +365,22 @@ metrics allow-list globs (`*co2`, `*pm25`, `*humidity*`, ...) match. See the
 - Multicast-unfriendly Wi-Fi (IGMP/MLD snooping, "multicast optimization", mDNS forwarders) breaks Matter. A wired
   server is the most robust; this setup works on Wi-Fi.
 
+## 11. Quiet hours
+
+One shared definition of "night" for all automations: a **Schedule** helper, *Settings → Devices & services → Helpers
+→ Create helper → Schedule*, named so that its entity is `schedule.quiet_hours`. It's `on` inside the time blocks and
+`off` outside. Different hours per weekday are just different blocks, e.g. weeknights until 07:00 and weekend
+mornings until 09:00.
+
+- A block can't cross midnight: split it into "23:00–24:00" on one day and "00:00–07:00" on the next. The state
+  stays `on` across midnight (only the `next_event` attribute changes).
+- In automations, trigger on `to: "on"` / `to: "off"` (or `to: ~`): a bare state trigger also fires on attribute
+  changes, i.e. at midnight.
+- It lives in HA's storage, not in git: real daily routines stay out of the public repo ([AGENTS.md](../AGENTS.md)).
+
+Used by: [dehumidifier control](../devices/dehumidifier/life-tuya-20l/README.md#automatic-control-by-a-room-monitor)
+(off during quiet hours) and the [air sensor display](../devices/air-quality/ikea-alpstuga/README.md#display-off-while-the-tv-is-on-and-at-night).
+
 ## Useful commands
 
 ```bash
