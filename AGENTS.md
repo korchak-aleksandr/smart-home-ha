@@ -102,3 +102,5 @@ First check support and the integration's IoT class (prefer local) using the res
 - Markdown, one H1 per file, short sections, numbered steps for procedures.
 - Code blocks with language tags (`bash`, `yaml`).
 - Use relative links between docs.
+- Write what holds in general: symptoms, causes, fixes, how to diagnose. No incident timelines, timestamps or one-off
+  measurements from the owner's setup ("dropped 15 times at 01:38"). Tested firmware/integration versions are fine.

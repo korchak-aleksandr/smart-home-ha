@@ -98,6 +98,9 @@ humidity and battery. Grafana → **Home Assistant** → row **Indoor air**, inc
 
 ## Gotchas
 
+- **Wi-Fi drop-outs:** after the router's Wi-Fi drops out, the monitor may not reconnect by itself. Restart it (long
+  press on the power button). When it
+  (re)connects, the broker log shows a connect, an immediate disconnect and a reconnect ~30 s later: normal.
 - Changing the broker settings later requires a **factory reset** of the device. See
   [moving to a new network](../../../docs/03-ubuntu-install.md#moving-to-a-new-network) to avoid it.
 - Plain MQTT (no TLS) on port 1883: acceptable inside the home network. Keep the port closed to anything but the LAN.

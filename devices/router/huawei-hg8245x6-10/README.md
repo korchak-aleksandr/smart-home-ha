@@ -21,3 +21,32 @@ Cyprus (ISP-branded web UI).
 **Apply**. The entry appears in the table. No reboot is needed.
 
 The DHCP pool range is visible under **LAN → DHCP Server**.
+
+## Wi-Fi security
+
+The default was *WPA/WPA2 PreSharedKey* with *TKIP&AES*. Set, on **both** bands (each band has its own SSID page,
+same SSID name):
+
+| Setting | Value | Why |
+|---------|-------|-----|
+| Authentication Mode | **WPA2 PreSharedKey** | WPA1 exists only for TKIP |
+| Encryption Mode | **AES** | TKIP (2003) is deprecated and insecure, and limits those clients to 54 Mbit/s. Every Wi-Fi certified device since ~2006 does AES. The page still says "TKIP&AES mode is recommended": ignore it. |
+| Enable WPS | **off** | Push-button pairing isn't needed and has known weaknesses |
+
+Not WPA3: some IoT devices (Tuya in particular) can't join WPA3 networks. Keep the SSID and password unchanged, or every
+device must be set up again. Before **Apply**, unhide the key field and check it: a browser password manager may have
+autofilled something else. Applying drops all Wi-Fi clients for a few seconds; they reconnect by themselves (check in HA).
+
+## Wi-Fi drop-outs
+
+Symptom: clients lose Wi-Fi for a minute or two, several at once, often in bursts at night. A device may not come back
+by itself afterwards (restart it).
+
+Diagnose on the server: `journalctl -u systemd-networkd | grep "Lost carrier"` for the server's own drops,
+`journalctl | grep CTRL-EVENT-DISCONNECTED` for the reason, and `hass_entity_available` in Grafana for the devices.
+`reason=4 locally_generated=1` means the server stopped hearing the access point; if it then hops to the other band for
+a minute and back, the router restarted that radio. Automatic channel selection does this; fix the channels.
+
+In *TKIP&AES* mode, modern clients use AES for their own traffic (`PTK=CCMP`), but the **group key** for broadcast and
+multicast (ARP, mDNS, Matter, Tuya discovery) is TKIP for everyone (`GTK=TKIP`): mixed mode picks the weakest cipher any
+client might need. With *AES* only, both are CCMP.
