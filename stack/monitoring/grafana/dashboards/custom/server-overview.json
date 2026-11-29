@@ -1820,7 +1820,7 @@
   {
    "id": 36,
    "type": "timeseries",
-   "title": "Wi-Fi drop-outs per day",
+   "title": "Wi-Fi drop-outs per day (last 14 days)",
    "datasource": {
     "type": "prometheus",
     "uid": "victoriametrics"
@@ -1834,15 +1834,16 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "increase(node_network_carrier_changes_total{device=~\"wl.*\"}[24h]) / 2",
-     "legendFormat": "drop-outs in the last 24 h"
+     "expr": "increase(node_network_carrier_changes_total{device=~\"wl.*\"}[1d]) / 2",
+     "legendFormat": "drop-outs",
+     "interval": "1d"
     }
    ],
    "options": {
     "legend": {
      "displayMode": "list",
      "placement": "bottom",
-     "showLegend": true
+     "showLegend": false
     },
     "tooltip": {
      "mode": "multi",
@@ -1854,18 +1855,27 @@
      "unit": "none",
      "custom": {
       "lineWidth": 1,
-      "fillOpacity": 15,
+      "fillOpacity": 70,
       "showPoints": "never",
       "stacking": {
        "mode": "none",
        "group": "A"
       },
-      "axisSoftMin": 0
+      "axisSoftMin": 0,
+      "drawStyle": "bars",
+      "barAlignment": -1
      },
-     "decimals": 0
+     "decimals": 0,
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "orange"
+     }
     },
     "overrides": []
-   }
+   },
+   "description": "One bar per day: how often the server lost its Wi-Fi link. Days are cut at midnight UTC (02:00/03:00 local).",
+   "timeFrom": "14d",
+   "interval": "1d"
   },
   {
    "id": 37,

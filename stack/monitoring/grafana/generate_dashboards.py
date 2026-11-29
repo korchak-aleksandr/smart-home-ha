@@ -117,7 +117,15 @@ P += [c24, ok24,
 y += 4
 P += [ts("2.4 GHz interference by channel (lower is better)", [('wifi_scan_channel_interference_dbm{band="2.4GHz"}', "channel {{channel}}")], 0, y, unit="dBm", decimals=1, soft_min=None,
          desc="Other networks' power on each channel, overlap-weighted, from the scans every 3 days. -100 = nothing heard."),
-      ts("Wi-Fi drop-outs per day", [(DROPS_24H, "drop-outs in the last 24 h")], 12, y, decimals=0)]
+      ts("Wi-Fi drop-outs per day (last 14 days)", [('increase(node_network_carrier_changes_total{device=~"wl.*"}[1d]) / 2', "drop-outs")], 12, y, decimals=0,
+         desc="One bar per day: how often the server lost its Wi-Fi link. Days are cut at midnight UTC (02:00/03:00 local).")]
+drops = P[-1]
+drops["timeFrom"] = "14d"                      # always two weeks, whatever the dashboard's time range
+drops["interval"] = "1d"
+drops["targets"][0]["interval"] = "1d"
+drops["options"]["legend"]["showLegend"] = False
+drops["fieldConfig"]["defaults"]["custom"].update({"drawStyle": "bars", "barAlignment": -1, "fillOpacity": 70, "lineWidth": 1})
+drops["fieldConfig"]["defaults"]["color"] = {"mode": "fixed", "fixedColor": "orange"}
 y += 8
 P.append(row("Containers", y)); y += 1
 P += [ts("CPU by container", [('sum by (container) (rate(container_cpu_usage_seconds_total{container!=""}[$__rate_interval]))', "{{container}}")], 0, y, unit="percentunit", stack=True),
