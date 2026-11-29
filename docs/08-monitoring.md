@@ -147,6 +147,35 @@ out at roughly **6.7 W, ~60 kWh and ~€20 per year**.
 EAC tariff 01 (Domestic): generation €0.1789 + network €0.0393 + fuel adjustment (changes every bill, e.g. €0.0973)
 + PSO €0.00051, × 1.05 VAT, + RES fund €0.005 ≈ **€0.337/kWh**.
 
+### Wi-Fi channel scan
+
+Is the router's Wi-Fi channel still a good one? [`scripts/wifi-scan.py`](../scripts/wifi-scan.py) scans with the
+server's Wi-Fi card **every 3 days at 04:20** (after the backup) and writes metrics for node_exporter, like the backup
+does. Grafana → *Server overview* → **Wi-Fi channels and drop-outs**.
+
+- **Interference per channel:** the other networks' power, summed and weighted by how much their channel overlaps
+  (2.4 GHz: candidates 1, 6, 11; 5 GHz: 80 MHz blocks, non-DFS ones as candidates). Lower is better.
+- **Verdict:** *OK* while the router's channel is within 6 dB of the quietest candidate (`WIFI_SCAN_MARGIN_DB`).
+  Decide on a trend over several scans, not one. Thread sits above Wi-Fi channel 11, so 1 or 6 next to a Thread
+  network on channel 25 even if 11 looks a bit quieter.
+- **Drop-outs per day:** how often the server lost its Wi-Fi link (`node_network_carrier_changes_total` / 2, from
+  node_exporter, no extra code). Several at once usually means the router restarted its radios.
+- No neighbour names or MAC addresses are exported. The scan only sees Wi-Fi (not microwaves, Bluetooth, Thread) and
+  only from where the server stands.
+
+Install:
+
+```bash
+scp scripts/wifi-scan.py configs/systemd/wifi-scan.service configs/systemd/wifi-scan.timer homeserver:/tmp/
+ssh homeserver 'sudo install -m 755 /tmp/wifi-scan.py /usr/local/sbin/smart-home-wifi-scan
+  sudo install -m 644 /tmp/wifi-scan.service /tmp/wifi-scan.timer /etc/systemd/system/
+  sudo systemctl daemon-reload && sudo systemctl enable --now wifi-scan.timer
+  sudo systemctl start wifi-scan.service && cat /var/lib/node_exporter/textfile/wifi_scan.prom'
+```
+
+The first command copies the files, the second installs the script and the timer (`sudo`), runs a first scan and
+shows its metrics.
+
 ### Storage and SSD writes
 
 VictoriaMetrics compresses everything (built in, always on): ~0.14 bytes per sample here, ~17 MB after 5 days, ~1 GB

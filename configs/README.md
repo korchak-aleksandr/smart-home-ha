@@ -17,6 +17,7 @@ the table).
 | [`systemd/backup.service`](systemd/backup.service), [`backup.timer`](systemd/backup.timer), [`backup-verify.service`](systemd/backup-verify.service), [`backup-verify.timer`](systemd/backup-verify.timer) | `/etc/systemd/system/` | [07, backups](../docs/07-backups.md#3-install) |
 | [`systemd/cpu-energy-preference.service`](systemd/cpu-energy-preference.service) | `/etc/systemd/system/` | [04, power saving](../docs/04-base-setup.md#12-power-saving) |
 | [`systemd/journald-size.conf`](systemd/journald-size.conf) | `/etc/systemd/journald.conf.d/size.conf` | [04, journal](../docs/04-base-setup.md#8-cap-the-journal-size) |
+| [`systemd/wifi-scan.service`](systemd/wifi-scan.service), [`wifi-scan.timer`](systemd/wifi-scan.timer) | `/etc/systemd/system/` | [08, Wi-Fi channel scan](../docs/08-monitoring.md#wi-fi-channel-scan) |
 | [`systemd/watchdog-driver.service`](systemd/watchdog-driver.service) | `/etc/systemd/system/` | [04, watchdog](../docs/04-base-setup.md#5-hardware-watchdog-auto-reboot-on-hangs) |
 | [`systemd/watchdog.conf`](systemd/watchdog.conf) | `/etc/systemd/system.conf.d/` | [04, watchdog](../docs/04-base-setup.md#5-hardware-watchdog-auto-reboot-on-hangs) |
 | [`udev/81-wifi-powersave-off.rules`](udev/81-wifi-powersave-off.rules) | `/etc/udev/rules.d/` | [03, Wi-Fi power saving](../docs/03-ubuntu-install.md#turn-off-wi-fi-power-saving) |

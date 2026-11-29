@@ -1,0 +1,10 @@
+# Wi-Fi neighbourhood scan → node_exporter textfile metrics (docs/08-monitoring.md#wi-fi-channel-scan).
+# Install to: /etc/systemd/system/wifi-scan.service (with wifi-scan.timer); script: /usr/local/sbin/smart-home-wifi-scan
+[Unit]
+Description=Scan Wi-Fi channels and export interference metrics
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/smart-home-wifi-scan
+Nice=10

@@ -45,7 +45,18 @@ by itself afterwards (restart it).
 Diagnose on the server: `journalctl -u systemd-networkd | grep "Lost carrier"` for the server's own drops,
 `journalctl | grep CTRL-EVENT-DISCONNECTED` for the reason, and `hass_entity_available` in Grafana for the devices.
 `reason=4 locally_generated=1` means the server stopped hearing the access point; if it then hops to the other band for
-a minute and back, the router restarted that radio. Automatic channel selection does this; fix the channels.
+a minute and back, the router restarted that radio. Automatic channel selection does this (the 2.4 GHz channel was
+different after a drop-out); fix the channels.
+
+**Fixed channels** (*WLAN → 2.4G / 5G Advanced Network Settings*):
+
+| Setting | 2.4 GHz | 5 GHz | Why |
+|---------|---------|-------|-----|
+| Channel | **1, 6 or 11** (the quietest; mind Thread above 11) | **36** | No automatic moves, so no radio restarts |
+| Channel Width | **20 MHz** | **80 MHz** | 40 MHz covers most of 2.4 GHz; 160 MHz at 36 reaches DFS channels 52–64, where a radar forces a one-minute silence |
+
+*Band Steering* (5 GHz page) can stay on; turn it off if drop-outs continue with fixed channels. Check now and then
+whether the channel is still good: [Wi-Fi channel scan](../../../docs/08-monitoring.md#wi-fi-channel-scan).
 
 In *TKIP&AES* mode, modern clients use AES for their own traffic (`PTK=CCMP`), but the **group key** for broadcast and
 multicast (ARP, mDNS, Matter, Tuya discovery) is TKIP for everyone (`GTK=TKIP`): mixed mode picks the weakest cipher any

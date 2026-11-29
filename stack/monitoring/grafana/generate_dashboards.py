@@ -98,6 +98,27 @@ P += [ts("Network", [('rate(node_network_receive_bytes_total{device=~"wl.*|en.*"
       ts("Wi-Fi", [("node_wifi_station_signal_dbm", "signal (dBm)"), ("node_wifi_station_transmit_bits_per_second / 1e6", "tx bitrate (Mbit/s)"), ("node_wifi_station_receive_bits_per_second / 1e6", "rx bitrate (Mbit/s)")], 12, y,
          desc="Signal: -30 excellent, -67 good for streaming, below -75 unreliable.")]
 y += 8
+P.append(row("Wi-Fi channels and drop-outs", y)); y += 1
+# Neighbourhood scan every 3 days at night (scripts/wifi-scan.py, docs/08-monitoring.md#wi-fi-channel-scan) and the
+# server's own Wi-Fi drop-outs (node_exporter: a drop is two carrier changes, down and up).
+DROPS_24H = 'increase(node_network_carrier_changes_total{device=~"wl.*"}[24h]) / 2'
+okmap = [{"type": "value", "options": {"1": {"text": "OK", "color": "green"}, "0": {"text": "try another", "color": "orange"}}}]
+c24 = stat("2.4 GHz channel", 'wifi_scan_own_channel{band="2.4GHz"}', 0, y, decimals=0, desc="The router's channel, from the last scan.")
+ok24 = stat("2.4 GHz verdict", 'wifi_scan_own_channel_ok{band="2.4GHz"}', 4, y, color_mode="background", thresholds=th(ORANGE, (1, GREEN)),
+            desc="OK = the router's channel is within 6 dB of the quietest of 1/6/11. Decide on a trend, not one scan. Mind Thread: Wi-Fi 11 sits next to Thread channels 21-26.")
+ok24["fieldConfig"]["defaults"]["mappings"] = okmap
+P += [c24, ok24,
+      stat("Quietest 2.4 GHz channel", 'wifi_scan_best_channel{band="2.4GHz"}', 8, y, decimals=0),
+      stat("5 GHz channel", 'wifi_scan_own_channel{band="5GHz"}', 12, y, decimals=0),
+      stat("Wi-Fi drop-outs (24 h)", DROPS_24H, 16, y, decimals=0, thresholds=th(GREEN, (1, ORANGE), (4, RED)), color_mode="background",
+           desc="Times the server lost its Wi-Fi link in the last 24 hours. Several at once at night = the router restarting its radios."),
+      stat("Last scan", "time() - wifi_scan_last_run_timestamp_seconds", 20, y, unit="s", decimals=0,
+           thresholds=th(GREEN, (4 * 86400, ORANGE), (7 * 86400, RED)), desc="The scan runs every 3 days at 04:20 (journalctl -u wifi-scan.service).")]
+y += 4
+P += [ts("2.4 GHz interference by channel (lower is better)", [('wifi_scan_channel_interference_dbm{band="2.4GHz"}', "channel {{channel}}")], 0, y, unit="dBm", decimals=1, soft_min=None,
+         desc="Other networks' power on each channel, overlap-weighted, from the scans every 3 days. -100 = nothing heard."),
+      ts("Wi-Fi drop-outs per day", [(DROPS_24H, "drop-outs in the last 24 h")], 12, y, decimals=0)]
+y += 8
 P.append(row("Containers", y)); y += 1
 P += [ts("CPU by container", [('sum by (container) (rate(container_cpu_usage_seconds_total{container!=""}[$__rate_interval]))', "{{container}}")], 0, y, unit="percentunit", stack=True),
       ts("Memory by container", [('sum by (container) (container_memory_working_set_bytes{container!=""})', "{{container}}")], 12, y, unit="bytes", stack=True)]

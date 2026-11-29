@@ -1,0 +1,11 @@
+# Every 3 days at 04:20 (after the 03:00 backup). A missed run is skipped, not caught up during the day.
+# Install to: /etc/systemd/system/wifi-scan.timer, enable: sudo systemctl enable --now wifi-scan.timer
+[Unit]
+Description=Wi-Fi channel scan every 3 days at night
+
+[Timer]
+OnCalendar=*-*-1/3 04:20:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target
