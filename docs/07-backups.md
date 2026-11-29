@@ -166,6 +166,7 @@ Example drive: [SanDisk Cruzer Fit 16 GB](../devices/usb-storage/sandisk-cruzer-
 | Stack: compose file, `.env`, `secrets/`, monitoring config | `/opt/smart-home` |
 | Grafana's own DB (users, preferences; dashboards are in git anyway) | `/opt/smart-home/grafana/grafana.db` |
 | Mosquitto: password file, plaintext credentials (devices store them), retained messages | `/opt/smart-home/mosquitto` |
+| Thread network credentials (OTBR) and Matter fabric credentials: without them every Thread/Matter device must be paired again | `/opt/smart-home/otbr`, `/opt/smart-home/matter-server` |
 | Host configs: netplan (incl. Wi-Fi), ufw, fail2ban, SSH server drop-ins, sudoers, Docker, systemd units, fstab, avahi, sysctl, udev, apt sources | `/etc/...` |
 
 | Not included | Why |

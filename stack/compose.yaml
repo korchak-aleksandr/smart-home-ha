@@ -40,6 +40,50 @@ services:
       - ./mosquitto/data:/mosquitto/data          # persistence (retained messages)
     restart: unless-stopped
 
+  # Thread border router: bridges Thread devices (via a USB radio with OpenThread RCP firmware) and the LAN.
+  # The Home Assistant OTBR app, repackaged to run without the Supervisor (docs/06-home-assistant.md#10-matter-and-thread).
+  otbr:
+    container_name: otbr
+    image: ghcr.io/ownbee/hass-otbr-docker:v0.5.0
+    network_mode: host
+    # Required upstream: it creates the wpan0 interface, routes between Thread and the LAN (IPv6 forwarding) and
+    # installs its own ip6tables rules on the host.
+    privileged: true
+    environment:
+      DEVICE: ${THREAD_RADIO:?set THREAD_RADIO in .env}   # /dev/serial/by-id/... of the radio stick
+      BAUDRATE: 115200                                     # fixed by the firmware (SONOFF OpenThread RCP 2.4.4)
+      FLOW_CONTROL: 0
+      BACKBONE_IF: ${LAN_INTERFACE:?set LAN_INTERFACE in .env}   # the server's LAN interface (Wi-Fi or Ethernet)
+      FIREWALL: 1                                          # OTBR's own rules: only needed traffic into Thread
+      NAT64: 0                                             # Thread devices don't need IPv4 internet here
+      OTBR_REST_PORT: 8081                                 # REST API for Home Assistant (LAN-blocked by ufw)
+      OTBR_WEB_PORT: 8080                                  # web UI, local only; the network is managed from HA
+      OTBR_WEB_INTERFACE: 127.0.0.1
+      AUTOFLASH_FIRMWARE: 0
+      OTBR_LOG_LEVEL: notice
+    # privileged already exposes every device node, but not udev's stable names: mount /dev/serial so that
+    # THREAD_RADIO (/dev/serial/by-id/...) resolves inside the container even if ttyUSB numbering changes.
+    volumes:
+      - /dev/serial:/dev/serial:ro
+      - ./otbr:/data/thread        # Thread network credentials: losing them means re-pairing every Thread device
+    restart: unless-stopped
+
+  # Matter controller (matter.js server, the successor of python-matter-server). Home Assistant's Matter integration
+  # talks to it over ws://127.0.0.1:5580/ws.
+  matter-server:
+    container_name: matter-server
+    image: ghcr.io/matter-js/matterjs-server:1.6.1
+    network_mode: host             # Matter uses IPv6 link-local multicast; host networking is the supported way
+    environment:
+      TZ: ${TZ:?set TZ in .env}    # time zone it pushes to devices with a clock; without it: UTC
+      LISTEN_ADDRESS: 127.0.0.1    # WebSocket API for HA only; Matter traffic itself (UDP 5540) uses all interfaces
+      PRIMARY_INTERFACE: ${LAN_INTERFACE}
+      ENABLE_TIME_SYNC: "true"   # push UTC time to devices (clocks on displays): at start, daily, on reconnect;
+                                 # off by default upstream, needs reliable host time (chrony, see docs/04)
+    volumes:
+      - ./matter-server:/data      # Matter fabric credentials: losing them means re-pairing every Matter device
+    restart: unless-stopped
+
   # ---------------------------------------------------------------------------------------------------------------
   # Monitoring (docs/08-monitoring.md, docs/decisions/0005-monitoring.md).
   # Every service runs on the host network and listens on 127.0.0.1 only, except Grafana (LAN, via ufw).
@@ -118,7 +162,7 @@ services:
     network_mode: host
     command:
       - --listen_ip=127.0.0.1
-      - --port=8081
+      - --port=8089                                     # 8080/8081 belong to the Thread border router
       - --docker_only=true                                # only containers, not every systemd slice
       - --housekeeping_interval=45s                     # = its scrape interval (monitoring/scrape.yaml); fewer wakeups
       - --store_container_labels=false

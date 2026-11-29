@@ -58,3 +58,4 @@ name** in front of the entity name, even of a name you set yourself, so also giv
 ## Examples
 
 - [Qingping Air Monitor 2 (CGS2)](../../devices/air-quality/qingping-cgs2/README.md): Wi-Fi, private MQTT to your own Mosquitto ✅
+- [IKEA ALPSTUGA](../../devices/air-quality/ikea-alpstuga/README.md): Matter over Thread ✅

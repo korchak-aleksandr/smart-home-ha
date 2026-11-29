@@ -30,6 +30,7 @@ vendor cloud.
 - [Air quality monitors](air-quality.md)
 - [Dehumidifiers](dehumidifier.md)
 - [Robot vacuums](robot-vacuum.md)
+- [TVs](tv.md)
 
 ## Adding a device to this repo
 

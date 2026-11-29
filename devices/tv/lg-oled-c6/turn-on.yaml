@@ -1,0 +1,22 @@
+# Home Assistant package: "turn on" for an LG webOS TV via Wake-on-LAN.
+# Install to: homeassistant/config/packages/tv_turn_on.yaml. Guide: devices/tv/lg-oled-c6/README.md
+#
+# webOS TVs can't be turned on over their API (it's off). HA's webOS integration offers a trigger instead,
+# "turn on requested" (the media player's power button, media_player.turn_on), and this automation answers it with a
+# Wake-on-LAN magic packet. The packet is sent by a Wake on LAN button entity (Settings → Add integration → Wake on
+# LAN → the TV's MAC and the LAN broadcast address), so the MAC stays in HA and out of git.
+# The TV needs "turn on via Wi-Fi" (or network) enabled in its settings.
+
+automation:
+  - id: tv_turn_on_wake_on_lan
+    alias: "TV: turn on via Wake-on-LAN"
+    description: "devices/tv/lg-oled-c6/turn-on.yaml in the smart-home-ha repo"
+    mode: single
+    triggers:
+      - trigger: webostv.turn_on
+        options:
+          entity_id: media_player.tv        # ← REPLACE: your TV
+    actions:
+      - action: button.press
+        target:
+          entity_id: button.tv_wake_on_lan  # ← REPLACE: your Wake on LAN button

@@ -20,7 +20,7 @@ the rules: [0005. Monitoring](decisions/0005-monitoring.md).
 | VictoriaMetrics | `victoriametrics/victoria-metrics` | `127.0.0.1:8428` |
 | node_exporter | `prom/node-exporter` | `127.0.0.1:9100` |
 | smartctl_exporter | `prometheuscommunity/smartctl-exporter` | `127.0.0.1:9633` |
-| cAdvisor | `ghcr.io/google/cadvisor` | `127.0.0.1:8081` |
+| cAdvisor | `ghcr.io/google/cadvisor` | `127.0.0.1:8089` |
 | Grafana | `grafana/grafana` | `0.0.0.0:3000` (LAN via ufw) |
 
 All services use the host network. Exporters bind to localhost, so nothing but Grafana is reachable from other

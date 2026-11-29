@@ -76,7 +76,9 @@ examples — add your own model next to them without touching the generic docs.
 - [x] [Presence (who is home) without location data](docs/devices/presence.md)
 - [x] [Indoor air quality index 1–4 (CO₂, particles, VOC)](docs/devices/air-quality.md#indoor-air-quality-index)
 - [x] [Outdoor conditions: official air-quality station, UV, Saharan dust, sea temperature](docs/devices/outdoor-conditions.md)
-- [ ] Matter, Zigbee (radio stick, Matter Server, Zigbee2MQTT)
+- [x] [Matter and Thread (radio stick, border router, Matter server)](docs/06-home-assistant.md#10-matter-and-thread)
+- [x] [TV (LG webOS): state for automations, e.g. a sensor display off while the TV is on](docs/devices/tv.md)
+- [ ] Zigbee (second radio stick, Zigbee2MQTT)
 - [x] [MQTT broker (Mosquitto)](docs/06-home-assistant.md#9-mqtt-broker-mosquitto)
 - [ ] Dashboards (built-in Sections + Mushroom)
 - [ ] Telegram bot: control, alerts, remote scenarios

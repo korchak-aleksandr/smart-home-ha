@@ -47,6 +47,7 @@ if required != "1":
     lines.append("      optional: true          # boot does not wait for Wi-Fi")
 lines += [
     "      dhcp4: true",
+    "      accept-ra: true        # keep IPv6 router advertisements when IPv6 forwarding is on (Thread border router)",
     "      dhcp4-overrides:",
     "        route-metric: 600     # higher than Ethernet (100): the cable wins while plugged in",
     "      access-points:",
