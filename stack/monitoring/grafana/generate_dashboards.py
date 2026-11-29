@@ -115,9 +115,13 @@ P += [c24, ok24,
       stat("Last scan", "time() - wifi_scan_last_run_timestamp_seconds", 20, y, unit="s", decimals=0,
            thresholds=th(GREEN, (4 * 86400, ORANGE), (7 * 86400, RED)), desc="The scan runs every 3 days at 04:20 (journalctl -u wifi-scan.service).")]
 y += 4
-P += [ts("2.4 GHz interference by channel (lower is better)", [('wifi_scan_channel_interference_dbm{band="2.4GHz"}', "channel {{channel}}")], 0, y, unit="dBm", decimals=1, soft_min=None,
+P += [ts("2.4 GHz interference by channel (lower is better)", [('wifi_scan_channel_interference_dbm{band="2.4GHz"}', "channel {{channel}}")], 0, y, w=8, unit="dBm", decimals=1, soft_min=None,
          desc="Other networks' power on each channel, overlap-weighted, from the scans every 3 days. -100 = nothing heard."),
-      ts("Wi-Fi drop-outs per day (last 14 days)", [('increase(node_network_carrier_changes_total{device=~"wl.*"}[1d]) / 2', "drop-outs")], 12, y, decimals=0,
+      ts("5 GHz: neighbours in the router's 80 MHz block", [('wifi_scan_own_block_interference_dbm{band="5GHz"}', "their power (dBm)"),
+                                                            ('wifi_scan_own_block_networks{band="5GHz"}', "networks")], 8, y, w=8, decimals=1, soft_min=None,
+         desc="Often there is only one full-power block without radar detection (EU: 36-48), so the question is not which "
+              "channel but how crowded it is. If it gets crowded: try 40 MHz width before DFS channels. -100 dBm = nobody."),
+      ts("Wi-Fi drop-outs per day (last 14 days)", [('increase(node_network_carrier_changes_total{device=~"wl.*"}[1d]) / 2', "drop-outs")], 16, y, w=8, decimals=0,
          desc="One bar per day: how often the server lost its Wi-Fi link. Days are cut at midnight UTC (02:00/03:00 local).")]
 drops = P[-1]
 drops["timeFrom"] = "14d"                      # always two weeks, whatever the dashboard's time range

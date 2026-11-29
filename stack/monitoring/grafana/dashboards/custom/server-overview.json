@@ -1778,7 +1778,7 @@
    "gridPos": {
     "x": 0,
     "y": 44,
-    "w": 12,
+    "w": 8,
     "h": 8
    },
    "targets": [
@@ -1820,15 +1820,70 @@
   {
    "id": 36,
    "type": "timeseries",
+   "title": "5 GHz: neighbours in the router's 80 MHz block",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "victoriametrics"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 44,
+    "w": 8,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "wifi_scan_own_block_interference_dbm{band=\"5GHz\"}",
+     "legendFormat": "their power (dBm)"
+    },
+    {
+     "refId": "B",
+     "expr": "wifi_scan_own_block_networks{band=\"5GHz\"}",
+     "legendFormat": "networks"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 15,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "none",
+       "group": "A"
+      }
+     },
+     "decimals": 1
+    },
+    "overrides": []
+   },
+   "description": "Often there is only one full-power block without radar detection (EU: 36-48), so the question is not which channel but how crowded it is. If it gets crowded: try 40 MHz width before DFS channels. -100 dBm = nobody."
+  },
+  {
+   "id": 37,
+   "type": "timeseries",
    "title": "Wi-Fi drop-outs per day (last 14 days)",
    "datasource": {
     "type": "prometheus",
     "uid": "victoriametrics"
    },
    "gridPos": {
-    "x": 12,
+    "x": 16,
     "y": 44,
-    "w": 12,
+    "w": 8,
     "h": 8
    },
    "targets": [
@@ -1878,7 +1933,7 @@
    "interval": "1d"
   },
   {
-   "id": 37,
+   "id": 38,
    "type": "row",
    "title": "Containers",
    "collapsed": false,
@@ -1891,7 +1946,7 @@
    "panels": []
   },
   {
-   "id": 38,
+   "id": 39,
    "type": "timeseries",
    "title": "CPU by container",
    "datasource": {
@@ -1940,7 +1995,7 @@
    }
   },
   {
-   "id": 39,
+   "id": 40,
    "type": "timeseries",
    "title": "Memory by container",
    "datasource": {

@@ -154,10 +154,20 @@ server's Wi-Fi card **every 3 days at 04:20** (after the backup) and writes metr
 does. Grafana → *Server overview* → **Wi-Fi channels and drop-outs**.
 
 - **Interference per channel:** the other networks' power, summed and weighted by how much their channel overlaps
-  (2.4 GHz: candidates 1, 6, 11; 5 GHz: 80 MHz blocks, non-DFS ones as candidates). Lower is better.
+  (2.4 GHz: candidates 1, 6, 11; 5 GHz: 80 MHz blocks). Lower is better.
+- **5 GHz candidates** come from the country's rules (`iw reg get`): blocks without DFS that are allowed at full power
+  (≥ 20 dBm). In the EU that leaves only 36–48 (149–161 is limited to 25 mW, a tenth of 36–48); in the US 149–161 is
+  a candidate too. With one candidate the panel to watch is how crowded the router's block is; if it gets crowded, try
+  40 MHz width before moving to DFS channels.
 - **Verdict:** *OK* while the router's channel is within 6 dB of the quietest candidate (`WIFI_SCAN_MARGIN_DB`).
   Decide on a trend over several scans, not one. Thread sits above Wi-Fi channel 11, so 1 or 6 next to a Thread
   network on channel 25 even if 11 looks a bit quieter.
+
+**DFS channels** (5 GHz 52–64 and 100–144) are shared with weather, aviation and military radars. A router there must
+listen for a minute before transmitting (10 minutes on 120–128 in the EU), leave the channel within 10 s when it
+detects a radar (clients drop or have to follow), and stay away for 30 minutes. Consumer routers also mistake noise for
+radar. Some clients, many IoT devices among them, can't use DFS channels at all. For a stable home network: a non-DFS
+channel and a width that stays inside it (36 at 80 MHz, not 160 MHz, which spans 36–64).
 - **Drop-outs per day:** how often the server lost its Wi-Fi link (`node_network_carrier_changes_total` / 2, from
   node_exporter, no extra code). Several at once usually means the router restarted its radios.
 - No neighbour names or MAC addresses are exported. The scan only sees Wi-Fi (not microwaves, Bluetooth, Thread) and
