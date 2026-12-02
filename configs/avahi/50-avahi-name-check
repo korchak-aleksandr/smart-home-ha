@@ -1,0 +1,22 @@
+#!/bin/sh
+# networkd-dispatcher hook: after a network interface comes back, make sure avahi still announces <hostname>.local.
+# Install to /etc/networkd-dispatcher/routable.d/50-avahi-name-check (root, mode 755).
+# See docs/03-ubuntu-install.md#mdns-troubleshooting.
+#
+# On a Wi-Fi reconnect avahi can hear its own earlier announcement (echoed back by the router) and take it for another
+# host with the same name. It then renames itself to <hostname>-2.local, and <hostname>.local stops resolving until
+# avahi restarts. This hook checks the name a few seconds after the reconnect and restarts avahi if it changed.
+
+case "$IFACE" in lo|docker*|br-*|veth*|wpan*) exit 0 ;; esac
+
+want="$(hostname).local"
+for wait in 10 20; do
+  sleep "$wait"
+  have=$(busctl call org.freedesktop.Avahi / org.freedesktop.Avahi.Server GetHostNameFqdn 2>/dev/null \
+         | sed -n 's/^s "\(.*\)"$/\1/p')
+  if [ -n "$have" ] && [ "$have" != "$want" ]; then
+    logger -t avahi-name-check "avahi renamed itself to $have after $IFACE came back; restarting it to get $want back"
+    systemctl restart avahi-daemon
+    exit 0
+  fi
+done

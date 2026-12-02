@@ -137,6 +137,20 @@ sudo systemctl restart avahi-daemon
   `sudo tcpdump -ni wlo1 udp port 5353` shows no IPv4 queries from the client, while IPv6 (`fe80::…`) ones arrive.
   Fix: answer over IPv6 (avahi settings above), or turn off IGMP snooping on the router. Don't turn it off if IPTV
   runs through that router.
+- **avahi renamed itself to `<hostname>-2.local`** after a Wi-Fi reconnect: the name stops resolving for good (not
+  for a minute), while the IP address works. On a reconnect avahi can hear its own earlier announcement echoed back
+  and take it for another host with the same name. Symptom: `journalctl -u avahi-daemon | grep conflict` shows
+  `Host name conflict, retrying with <hostname>-2`. Quick fix: `sudo systemctl restart avahi-daemon`. Permanent fix: a
+  hook that checks the name after every reconnect and restarts avahi if it changed,
+  [`configs/avahi/50-avahi-name-check`](../configs/avahi/50-avahi-name-check):
+
+  ```bash
+  scp configs/avahi/50-avahi-name-check homeserver:/tmp/
+  ssh homeserver 'sudo install -m 755 /tmp/50-avahi-name-check /etc/networkd-dispatcher/routable.d/'
+  ```
+
+  It runs from `networkd-dispatcher` (installed and on by default on Ubuntu Server). It logs to the journal when it
+  acts: `journalctl -t avahi-name-check`.
 - **Wi-Fi drops.** `journalctl | grep -E 'BEACON-LOSS|Lost carrier'` on the server shows when the connection to the
   router was lost. The server reconnects by itself, and the name returns about a minute later. Frequent drops at
   the same time of night usually come from the router (scheduled maintenance, automatic channel changes).

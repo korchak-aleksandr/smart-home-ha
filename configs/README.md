@@ -8,6 +8,7 @@ the table).
 |------|-----------|-------|
 | [`apt/52unattended-upgrades-local`](apt/52unattended-upgrades-local) | `/etc/apt/apt.conf.d/` | [04, updates](../docs/04-base-setup.md#2-updates) |
 | [`avahi/avahi-daemon.conf.changes`](avahi/avahi-daemon.conf.changes) | keys in `/etc/avahi/avahi-daemon.conf` | [03, avahi](../docs/03-ubuntu-install.md#avahi-settings) |
+| [`avahi/50-avahi-name-check`](avahi/50-avahi-name-check) | `/etc/networkd-dispatcher/routable.d/` | [03, mDNS troubleshooting](../docs/03-ubuntu-install.md#mdns-troubleshooting) |
 | [`docker/daemon.json`](docker/daemon.json) | `/etc/docker/daemon.json` | [05, daemon settings](../docs/05-docker.md#2-daemon-settings) |
 | [`fstab/backup-drive.fstab`](fstab/backup-drive.fstab) | append to `/etc/fstab` | [07, backup drive](../docs/07-backups.md#1-backup-drive) |
 | [`netplan/00-installer-config.yaml`](netplan/00-installer-config.yaml) | `/etc/netplan/` | [03, network](../docs/03-ubuntu-install.md#9-network-optional-interfaces-and-wi-fi-readiness) |
