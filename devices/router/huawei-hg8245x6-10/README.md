@@ -44,8 +44,8 @@ by itself afterwards (restart it).
 
 Diagnose on the server: `journalctl -u systemd-networkd | grep "Lost carrier"` for the server's own drops,
 `journalctl | grep CTRL-EVENT-DISCONNECTED` for the reason, and `hass_entity_available` in Grafana for the devices.
-`reason=4 locally_generated=1` means the server stopped hearing the access point; if it then hops to the other band for
-a minute and back, the router restarted that radio. Automatic channel selection does this (the 2.4 GHz channel was
+`reason=4 locally_generated=1` (after `CTRL-EVENT-BEACON-LOSS`) means the server stopped hearing the access point; if
+it then hops to the other band for a minute and back, the router restarted that radio. Automatic channel selection does this (the 2.4 GHz channel was
 different after a drop-out); fix the channels.
 
 **Fixed channels** (*WLAN → 2.4G / 5G Advanced Network Settings*):
@@ -55,8 +55,21 @@ different after a drop-out); fix the channels.
 | Channel | **1, 6 or 11** (the quietest; mind Thread above 11) | **36** | No automatic moves, so no radio restarts |
 | Channel Width | **20 MHz** | **80 MHz** | 40 MHz covers most of 2.4 GHz; 160 MHz at 36 reaches DFS channels 52–64, where a radar forces a one-minute silence |
 
-*Band Steering* (5 GHz page) can stay on; turn it off if drop-outs continue with fixed channels. Check now and then
-whether the channel is still good: [Wi-Fi channel scan](../../../docs/08-monitoring.md#wi-fi-channel-scan).
+**Band Steering: off** (5 GHz page). With it on, the router keeps pushing clients between the bands: the server's log
+shows `disconnect from AP … for new auth` with a hop to 2.4 GHz and back a few seconds later, and each hop is a short
+drop-out (it can also make avahi rename the server, see
+[03, mDNS troubleshooting](../../../docs/03-ubuntu-install.md#mdns-troubleshooting)). After turning it off, drop-outs
+became much rarer and the night-time bursts stopped. Keep one SSID for both bands anyway.
+
+Apple devices don't need band steering: with one SSID on both bands, iPhones, iPads and Macs pick the band themselves
+(5 GHz near the router, 2.4 GHz when the 5 GHz signal gets weak) and switch on their own. Without steering a device
+that moved to 2.4 GHz may stay there for a while after coming back near the router, until it reconnects. Devices that
+only have 2.4 GHz (most smart-home gadgets) aren't affected either way.
+
+What's left after this: now and then the router restarts its whole Wi-Fi (both bands at once, all clients drop for a
+minute or two). That's the router itself; a wired connection for the server avoids it.
+
+Check now and then whether the channel is still good: [Wi-Fi channel scan](../../../docs/08-monitoring.md#wi-fi-channel-scan).
 
 In *TKIP&AES* mode, modern clients use AES for their own traffic (`PTK=CCMP`), but the **group key** for broadcast and
 multicast (ARP, mDNS, Matter, Tuya discovery) is TKIP for everyone (`GTK=TKIP`): mixed mode picks the weakest cipher any

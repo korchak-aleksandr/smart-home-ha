@@ -315,6 +315,27 @@ mini PC has a different NIC, or if Ethernet isn't used at all.
 Reference values (Beelink Mini S13, idle, Home Assistant + monitoring stack running): `Busy%` ≈ 7–9%, `PkgWatt` ≈
 0.3–0.4 W, package in PC2/PC3 only (ASPM disabled by the BIOS).
 
+## 13. Backup DNS servers
+
+The server gets its DNS servers from the router. Home routers' DNS can hang while the internet itself still works:
+then every name lookup times out, and Home Assistant's cloud integrations (weather, air quality, updates) fail. Add two
+public servers next to the router's ([`configs/systemd/resolved-dns.conf`](../configs/systemd/resolved-dns.conf)):
+
+```bash
+sudo mkdir -p /etc/systemd/resolved.conf.d
+printf '[Resolve]\nDNS=1.1.1.1 8.8.8.8\n' | sudo tee /etc/systemd/resolved.conf.d/dns.conf
+sudo systemctl restart systemd-resolved
+resolvectl status | grep -A1 -E '^Global|DNS Servers'
+```
+
+- systemd-resolved asks **the router and these servers at the same time** and takes the first good answer. So it's
+  more than a fallback: some lookups are answered by Cloudflare (1.1.1.1) or Google (8.8.8.8). Google is used only if
+  Cloudflare doesn't answer.
+- Local names keep working: `.local` goes through mDNS (avahi), not DNS.
+- It doesn't help when the internet itself is down.
+- Symptom it fixes: `journalctl -u systemd-resolved` full of `Using degraded feature set … for DNS server` and
+  `Timeout while contacting DNS servers` in Home Assistant's log.
+
 ## Verify after a reboot
 
 ```bash
@@ -332,5 +353,6 @@ sysctl kernel.panic                                   # 10
 systemctl is-enabled suspend.target                   # masked
 cat /proc/sys/kernel/nmi_watchdog                     # 0
 cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference   # balance_power
+resolvectl dns | head -1                              # Global: 1.1.1.1 8.8.8.8
 systemctl --failed                                    # 0 loaded units listed
 ```
