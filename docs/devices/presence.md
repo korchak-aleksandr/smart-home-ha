@@ -9,8 +9,8 @@ no app required on the phone.
 Tracker*, IoT class Local Polling):
 
 1. Every few seconds, Home Assistant sends a tiny UDP packet (mDNS, port 5353) to each phone's IP address.
-2. An iPhone answers on the network level **even in deep sleep**, so the server's neighbor (ARP) table gets a
-   `REACHABLE` entry for it.
+2. An iPhone answers on the network level **even in deep sleep** (though now and then it goes quiet for several
+   minutes), so the server's neighbor (ARP) table gets a `REACHABLE` entry for it.
 3. The integration reads that table: entry present → **home**; absent longer than *consider home* → **not home**.
 
 Plain `ping` doesn't work for this: sleeping iPhones ignore ICMP. On the reference server, a phone at home showed 0/3
@@ -32,8 +32,10 @@ Use one SSID for both bands, so that each phone has one MAC.
 
 1. *Marketplace* → *iPhone Device Tracker* → download → restart HA.
 2. *Settings → Devices & services → Add integration → iPhone Device Tracker* → a name and the phone's IP. Repeat per phone.
-3. Device options → **consider home: 180 s**. The default of 24 s turns short Wi-Fi gaps (night-time updates, far
-   corners of the flat) into false "left home" events.
+3. Device options → **consider home: 900 s** (15 minutes). A sleeping iPhone can skip answering for several minutes
+   at a time, and the router restarting its Wi-Fi takes every phone off for a few minutes. With a short timeout (the
+   default is 24 s; 180 s is still too short) each gap becomes a false "left home", and automations that react to
+   "everyone left" fire. This is the one place for the delay: persons, `zone.home` and every automation follow it.
 4. *Settings → People*: one person per household member, **tracking only the iphonedetect tracker**. If the HA app
    is installed, remove the app's tracker from the person: mixing sources makes the person flap when they disagree.
 
@@ -60,5 +62,6 @@ Never commit person names, phone IPs/MACs or schedules derived from presence ([A
 
 - It detects the phone **on the home Wi-Fi**. Wi-Fi off or airplane mode reads as `not_home`.
 - Arrival is noticed within seconds (phones join Wi-Fi near the door). Departure takes *consider home*.
-- Phones updating at night can briefly drop off. The 180 s timeout absorbs most of it.
+- Phones sleeping or updating can drop off for minutes; the 15-minute timeout absorbs it. Departure therefore shows
+  up 15 minutes late, which is fine for home automations.
 - Only phones with a reserved IP are tracked. Guests are invisible.

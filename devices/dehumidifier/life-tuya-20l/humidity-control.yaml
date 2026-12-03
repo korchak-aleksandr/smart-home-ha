@@ -8,6 +8,7 @@
 #   quiet hours start       → off; during quiet hours nothing else happens, so it can be turned on by hand
 #   quiet hours end         → on if ≥ "on at", off if running and ≤ "off at"; in between it waits for "on at"
 #   everyone leaves         → off; while nobody is home nothing else happens (a separate "away" automation can take over)
+#                             (Wi-Fi presence trackers need a long "consider home", see docs/devices/presence.md)
 #   someone comes home      → same as quiet hours end
 #   room monitor unavailable → nothing happens (device stays as it is)
 #   tank reported full      → no automatic start (this model doesn't report it, but the check costs nothing)
