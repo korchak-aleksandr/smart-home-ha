@@ -76,6 +76,7 @@ examples — add your own model next to them without touching the generic docs.
 - [x] [Presence (who is home) without location data](docs/devices/presence.md)
 - [x] [Indoor air quality index 1–4 (CO₂, particles, VOC)](docs/devices/air-quality.md#indoor-air-quality-index)
 - [x] [Outdoor conditions: official air-quality station, UV, Saharan dust, sea temperature](docs/devices/outdoor-conditions.md)
+- [x] [Pharmacies on duty (Cyprus): nearest first, route and call links](docs/devices/pharmacies.md)
 - [x] [Matter and Thread (radio stick, border router, Matter server)](docs/06-home-assistant.md#10-matter-and-thread)
 - [x] [TV (LG webOS): state for automations, e.g. a sensor display off while the TV is on](docs/devices/tv.md)
 - [x] [Quiet hours](docs/06-home-assistant.md#11-quiet-hours) and [dehumidifier control by a room monitor](devices/dehumidifier/life-tuya-20l/README.md#automatic-control-by-a-room-monitor)

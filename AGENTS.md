@@ -71,6 +71,7 @@ stack/                      # docker-compose files, service configs, .env.exampl
 stack/ha-packages/          # Home Assistant YAML packages → homeassistant/config/packages/
 stack/ha-dashboards/        # HA YAML dashboards → homeassistant/config/dashboards/
 stack/ha-www/               # HA static files → homeassistant/config/www/ (served as /local/)
+stack/ha-tools/             # scripts HA runs itself (command_line) → homeassistant/config/tools/
 configs/<component>/        # verified host config files (fail2ban, docker, netplan, ...), see configs/README.md
 devices/<class>/<model>/    # model-specific examples: README.md + configs
 scripts/                    # helper scripts (backups, maintenance)

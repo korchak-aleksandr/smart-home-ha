@@ -46,3 +46,5 @@ stack/secrets/
 stack/mosquitto/config/passwd
 stack/mosquitto/data/
 stack/mosquitto/credentials/
+
+__pycache__/

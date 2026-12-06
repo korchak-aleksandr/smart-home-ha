@@ -1,0 +1,71 @@
+# Pharmacies on duty (Cyprus): today and tomorrow, sorted by distance, with route and call links.
+# Guide: docs/devices/pharmacies.md
+#
+# Needs:
+#   stack/ha-tools/pharmacies.py         → homeassistant/config/tools/pharmacies.py
+#   stack/ha-dashboards/pharmacies.yaml  → homeassistant/config/dashboards/pharmacies.yaml
+#   homeassistant/config/secrets.yaml:
+#     pharmacies_resource_id: 468b39e8-811d-4586-8e5e-37533d801575   # your city's dataset (example: Nicosia)
+#     google_maps_api_key: ...                                        # optional: precise locations and distances
+# Home is the location in Settings → System → General.
+
+command_line:
+  - sensor:
+      name: Pharmacies on duty
+      unique_id: pharmacies_on_duty
+      icon: mdi:medical-bag
+      command: python3 /config/tools/pharmacies.py
+      command_timeout: 240                # the first run looks up every pharmacy's location; later runs use the cache
+      scan_interval: 86400                # runs at HA start; the schedule is in the automations below
+      value_template: "{{ value_json.today.pharmacies | count if value_json.today is defined else none }}"
+      unit_of_measurement: pharmacies
+      json_attributes:
+        - updated
+        - today
+        - tomorrow
+        - last_night
+        - google
+        - google_usage
+        - notes
+        - error
+
+automation:
+  # The rota is published weeks ahead and doesn't change during the day: run when the date changes, at 08:00 (the
+  # "last night" list is dropped), and at noon in case the rota was corrected.
+  - id: pharmacies_refresh_schedule
+    alias: "Pharmacies on duty: refresh on schedule"
+    description: "stack/ha-packages/pharmacies.yaml in the smart-home-ha repo"
+    triggers:
+      - trigger: time
+        at: ["00:01:00", "08:00:00", "12:00:00"]
+    actions:
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.pharmacies_on_duty
+  # data.gov.cy didn't answer (the page then shows the last list of the day, or an error): try again every hour.
+  - id: pharmacies_refresh_retry
+    alias: "Pharmacies on duty: retry hourly after a failed refresh"
+    description: "stack/ha-packages/pharmacies.yaml in the smart-home-ha repo"
+    triggers:
+      - trigger: time_pattern
+        minutes: 30
+    conditions:
+      - condition: template
+        value_template: >-
+          {% set s = 'sensor.pharmacies_on_duty' %}
+          {{ states(s) in ['unknown', 'unavailable'] or state_attr(s, 'error') is not none
+             or (state_attr(s, 'notes') or []) | select('search', '^data.gov.cy') | list | count > 0 }}
+    actions:
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.pharmacies_on_duty
+
+lovelace:
+  dashboards:
+    pharmacies-on-duty:
+      mode: yaml
+      filename: dashboards/pharmacies.yaml
+      title: Pharmacies
+      icon: mdi:medical-bag
+      show_in_sidebar: false
+      require_admin: false
