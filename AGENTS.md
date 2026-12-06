@@ -72,6 +72,8 @@ stack/ha-packages/          # Home Assistant YAML packages → homeassistant/con
 stack/ha-dashboards/        # HA YAML dashboards → homeassistant/config/dashboards/
 stack/ha-www/               # HA static files → homeassistant/config/www/ (served as /local/)
 stack/ha-tools/             # scripts HA runs itself (command_line) → homeassistant/config/tools/
+stack/ha-templates/         # HA Jinja macros (*.example.jinja) → homeassistant/config/custom_templates/
+stack/grocery-bot/          # grocery bot container (browser + cart script), built by compose
 configs/<component>/        # verified host config files (fail2ban, docker, netplan, ...), see configs/README.md
 devices/<class>/<model>/    # model-specific examples: README.md + configs
 scripts/                    # helper scripts (backups, maintenance)

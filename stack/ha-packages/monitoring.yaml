@@ -18,6 +18,7 @@ prometheus:
       - humidifier.*                     # dehumidifiers: on/off, target humidity, mode
       - vacuum.*                         # robot vacuums: state
       - sensor.outdoor_*                 # outdoor air quality, UV, dust, sea (ha-packages/outdoor.yaml)
+      - sensor.grocery_*                 # grocery bot: session, last check, cart runs (ha-packages/groceries.yaml)
       - sensor.*co2                      # indoor air monitors (e.g. Qingping): CO2, particles, VOC, noise
       - sensor.*pm25
       - sensor.*pm10

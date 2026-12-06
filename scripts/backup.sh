@@ -32,6 +32,7 @@ INCLUDE=(
 EXCLUDE=(
   "${STACK_DIR#/}/victoriametrics"                   # metrics history: not backed up (decision in docs/07-backups.md)
   "${STACK_DIR#/}/grafana/plugins"                   # re-downloaded by Grafana
+  "${STACK_DIR#/}/grocery-bot/data/profile"          # shop session (a secret) and browser cache: log in again instead
   "${HA_CONFIG#/}/home-assistant_v2.db"              # live DB (+ -wal/-shm): a snapshot is added instead
   "${HA_CONFIG#/}/home-assistant_v2.db-wal"
   "${HA_CONFIG#/}/home-assistant_v2.db-shm"

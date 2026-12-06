@@ -1,0 +1,17 @@
+# What each shopping list name means in the shop. Copy to <stack>/grocery-bot/data/products.yaml and fill in your
+# own products (that file stays on the server). The product ID is the number in the product link
+# (...&productId=123456) and under the name in the cart. Guide: docs/devices/groceries.md
+#
+#   <name in the list>:          matched ignoring case; a number in the list item overrides qty ("rice 2", "2 rice")
+#     aliases: [...]             other names for the same thing (other languages, short forms)
+#     id: 123456                 or a list: [first choice, approved replacement, ...], tried in order
+#     qty: 1                     quantity when the list item has no number
+
+rice:
+  aliases: [basmati]
+  id: [123456, 123457]
+  qty: 1
+
+buckwheat:
+  id: 234567
+  qty: 1

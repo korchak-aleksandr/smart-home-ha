@@ -1,0 +1,140 @@
+# Groceries: shopping list → online shop cart
+
+Goal: you keep a shopping list in Home Assistant (both phones, or by voice), and a bot on the server fills the
+online shop's cart from it, e.g. on Saturday morning. You open the shop, check the cart, add anything else and pay.
+No AI at run time: what each list item means in the shop is decided once, in a table of approved products.
+
+Shop: [Alphamega](https://www.alphamega.com.cy/) (Cyprus). Other shops need their own requests in `bot.py`.
+
+Files: [`stack/grocery-bot/`](../../stack/grocery-bot/) (container: `Dockerfile`, `entrypoint.sh`, `bot.py`,
+`products.example.yaml`), [`stack/ha-packages/groceries.yaml`](../../stack/ha-packages/groceries.yaml) (HA: script,
+schedule, session sensor, notifications), [`stack/ha-templates/groceries_texts.example.jinja`](../../stack/ha-templates/groceries_texts.example.jinja)
+(notification texts), service `grocery-bot` in [`stack/compose.yaml`](../../stack/compose.yaml).
+
+## How it works
+
+```
+HA to-do list ──► script "fill the shop cart" ──► grocery-bot API (127.0.0.1:8099)
+ "Rice", "buckwheat 2"                               │  products.yaml: name → product ID, qty, replacements
+                                                     ▼
+                                     ordinary Chromium, logged in to the shop
+                                     (the shop's own requests, inside a shop tab)
+                                                     │
+HA: ticks off what's in the cart, sends the report ◄─┘  "Cart ready: 12 lines, €54.30. Not available: ..."
+```
+
+- **A real browser, not an HTTP script.** The shop sits behind a bot check (Cloudflare) that turns away plain
+  HTTP clients. The container runs an ordinary Chromium with a persistent profile and a virtual screen; `bot.py`
+  attaches to it over the DevTools port only while it works and sends the same requests the shop's pages send.
+- **A person passes the checks, the bot doesn't.** The bot never logs in, never solves a "verify you are human" box,
+  and doesn't hide that it's automated. When the shop asks for either, the session sensor changes, HA sends a
+  notification, and you do it on the bot's screen (noVNC). The session then lasts: the shop's login cookie is set for
+  about a week, the bot-check pass for much longer. Every 6 hours HA has the bot open the cart, which shows in time
+  when a login is due.
+- **Cart = exactly the list.** Each run empties the cart first, so use this shop account for the bot only.
+  All products go in one request; whatever doesn't land (out of stock) is retried with the next approved replacement.
+- **Gentle on the shop:** a few dozen requests a week, 1.5 s between them, no catalogue crawling.
+
+## Setup
+
+1. **Build and start** (on the server, in the stack directory):
+   ```bash
+   sudo install -d -m 700 -o 1001 -g 1001 grocery-bot/data    # pwuser inside the container
+   docker compose up -d --build grocery-bot
+   ```
+2. **Log in once on the bot's screen.** VNC, noVNC and DevTools listen on `127.0.0.1` only; open the screen through
+   an SSH tunnel from your computer:
+   ```bash
+   ssh -N -L 6080:127.0.0.1:6080 homeserver
+   ```
+   Then open <http://localhost:6080/vnc.html?autoconnect=1&resize=scale>: the shop in the bot's browser. Sign in
+   (phone number + SMS code), tick the human check if it shows. Don't close the browser window (if you do, the
+   container restarts; the session stays in the profile). Check:
+   ```bash
+   docker exec grocery-bot python3 /app/bot.py status     # "state": "ok"
+   ```
+3. **Product table:** copy [`products.example.yaml`](../../stack/grocery-bot/products.example.yaml) to
+   `grocery-bot/data/products.yaml` (owner 1001, mode 600) and add your products. The product ID is the number in
+   the product link (`...&productId=123456`) and under the name in the cart. No restart needed.
+4. **Home Assistant:**
+   - *Settings → Devices & services → Add integration → Local To-do*, then set the list's entity ID to
+     `todo.groceries`.
+   - Notifications: a notify group for everyone who keeps the list, in a package of your own (it names your
+     phones, so it stays on the server), e.g. `packages/family_notify.yaml`:
+     ```yaml
+     notify:
+       - platform: group
+         name: family
+         services:
+           - service: mobile_app_<phone_1>
+           - service: mobile_app_<phone_2>
+     ```
+     and in `secrets.yaml`:
+     ```yaml
+     groceries_notify: notify.family                          # cart reports, Friday reminder
+     groceries_notify_admin: notify.mobile_app_<your_phone>   # "log the bot in": whoever opens its screen
+     ```
+   - *Settings → Devices & services → Helpers → Create helper → Date and/or time*, **time** only, entity ID
+     `input_datetime.groceries_cart_time`: when the cart is filled on Saturday (e.g. 08:00). The Friday reminder
+     shows the same time. Change it there any time.
+   - Notification texts: copy [`groceries_texts.example.jinja`](../../stack/ha-templates/groceries_texts.example.jinja)
+     to `homeassistant/config/custom_templates/groceries_texts.jinja` and change the wording or language there. Your
+     copy stays on the server; package updates don't touch it. After editing: *Developer tools → YAML → Custom Jinja2
+     templates* (reload).
+   - Install the package and restart HA:
+     ```bash
+     scp stack/ha-packages/groceries.yaml homeserver:/tmp/
+     ssh homeserver 'sudo install -m 644 /tmp/groceries.yaml /opt/smart-home/homeassistant/config/packages/
+       cd /opt/smart-home && docker compose restart homeassistant'
+     ```
+
+After editing `bot.py`: copy it to `grocery-bot/` and `docker compose up -d --build grocery-bot` (the session survives
+the restart).
+
+## Use
+
+- **List items:** a name or alias from `products.yaml`, any case, optionally with a number: `Rice`, `rice 2`,
+  `2 rice`, `rice x2`. The same product twice adds up. Without a number, `qty` from the table.
+- **Reminder:** Friday 10:00, to everyone in `groceries_notify`: update the list (tap: opens it in the HA app).
+- **Run:** on Saturday at the time in `input_datetime.groceries_cart_time` (local time), or any time: *Settings → Automations & scenes → Scripts → Groceries:
+  fill the shop cart*. Tap the report notification to open the cart in the shop.
+- **Report:** lines and total; *Replaced* (an approved replacement went in), *Not available* (no product or
+  replacement could be added), *Not in the product table* (add it to `products.yaml`). Items in the cart are ticked
+  off the list; the others stay.
+- **Session sensor** `sensor.grocery_bot_session`: `ok`, `logged_out` (log in on the bot's screen), `challenge`
+  (tick the human check there), `error` (the browser is down or the shop's page changed: see
+  `docker logs grocery-bot` and run `bot.py status` by hand).
+
+Command line, inside the container (`docker exec grocery-bot python3 /app/bot.py ...`): `status`, `show`,
+`fill "rice 2" buckwheat`, `set 123456:2 234567:1` (by product ID), `add ...` (without emptying), `clear`.
+
+## The shop's requests
+
+From the shop's own pages (Dynamicweb). If the shop changes them, this table and `bot.py` change together.
+
+| Action | Request |
+|--------|---------|
+| Add / set quantity | `POST /Default.aspx?ID=216&LayoutTemplate=Swift_MiniCart.cshtml&redirect=false`, form fields `cartcmd=setmulti`, `ProductLoopCounterN=N`, `ProductIDN`, `QuantityN` for N = 1, 2, ... Sets the quantity (doesn't add to it). |
+| Remove a line | `GET /en/cart?CartCmd=DelOrderLine&key=<order line>` |
+| Change quantity in the cart | `POST /en/cart`, `QuantityOrderLine<order line>=N` |
+| Read the cart | `/en/cart`: `article[data-product-id]` per line, quantity in `input[name^=QuantityOrderLine]` |
+| Logged in? | a `Sign out` link (`ExtranetLogoff`) on the page |
+
+The cart also has a per-line *allow replacements* box: the shop substitutes an unavailable product itself.
+
+## Security
+
+- DevTools (9222), VNC (5900), noVNC (6080) and the API (8099) listen on `127.0.0.1` only, nothing is opened in the
+  firewall. Whoever reaches DevTools controls the logged-in browser: never publish these ports.
+- The browser profile holds the shop session: it's excluded from backups (log in again instead) and stays out of git,
+  like `products.yaml`.
+- Chromium runs with `--no-sandbox` (its sandbox needs user namespaces, which Docker's default profile blocks) as an
+  unprivileged user, and opens one shop only.
+- Payment and checkout are always done by a person.
+
+## Limitations
+
+- The shop can change its pages or its bot check at any time; the bot then reports `error` or asks for a check.
+- The bot's screen is reachable through an SSH tunnel only, i.e. from a computer. A phone-friendly way (and SMS codes
+  through the Telegram bot) comes later.
+- Delivery slots aren't booked.

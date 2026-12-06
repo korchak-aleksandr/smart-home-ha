@@ -84,6 +84,23 @@ services:
       - ./matter-server:/data      # Matter fabric credentials: losing them means re-pairing every Matter device
     restart: unless-stopped
 
+  # Grocery bot: an ordinary Chromium logged in to the online shop, scripted over the DevTools protocol to fill the
+  # cart from the shopping list (docs/devices/groceries.md). Built locally from grocery-bot/ (base image pinned there).
+  grocery-bot:
+    container_name: grocery-bot
+    build: ./grocery-bot
+    image: smart-home/grocery-bot:local
+    network_mode: host             # DevTools (9222), VNC (5900), noVNC (6080), API for HA (8099): 127.0.0.1 only
+    init: true                     # reaps the screen/VNC helper processes
+    shm_size: 1gb                  # Chromium needs more shared memory than Docker's 64 MB default
+    environment:
+      TZ: ${TZ:?set TZ in .env}
+      START_URL: https://www.alphamega.com.cy/en/cart
+    volumes:
+      - ./grocery-bot/data:/data   # browser profile (the shop session: treat as a secret) and last status
+      - /etc/localtime:/etc/localtime:ro
+    restart: unless-stopped
+
   # ---------------------------------------------------------------------------------------------------------------
   # Monitoring (docs/08-monitoring.md, docs/decisions/0005-monitoring.md).
   # Every service runs on the host network and listens on 127.0.0.1 only, except Grafana (LAN, via ufw).

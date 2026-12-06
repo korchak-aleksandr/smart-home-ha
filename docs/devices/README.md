@@ -28,6 +28,7 @@ vendor cloud.
 - [Presence: who is home](presence.md) (iPhones, no location data)
 - [Outdoor conditions](outdoor-conditions.md): air quality, UV, Saharan dust, sea temperature
 - [Pharmacies on duty](pharmacies.md) (Cyprus): today and tomorrow, nearest first, route and call links
+- [Groceries](groceries.md): shopping list in HA → online shop cart, filled by a bot on the server
 - [Air quality monitors](air-quality.md)
 - [Dehumidifiers](dehumidifier.md)
 - [Robot vacuums](robot-vacuum.md)

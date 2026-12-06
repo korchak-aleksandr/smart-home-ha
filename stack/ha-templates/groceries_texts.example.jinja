@@ -1,0 +1,37 @@
+{#- Texts of the grocery notifications (stack/ha-packages/groceries.yaml). Guide: docs/devices/groceries.md
+    Copy to homeassistant/config/custom_templates/groceries_texts.jinja and change the wording or language there:
+    your copy stays on the server, updates of the package don't touch it. After editing: Developer tools → YAML →
+    Reload "Custom Jinja2 templates" (or restart HA). Keep the macro names and arguments. -#}
+
+{%- macro title() -%}Groceries{%- endmacro -%}
+
+{#- After a cart run. r: the bot's answer (r.state, r.cart, r.total, r.error);
+    replaced, missing, unknown: shopping list items. -#}
+{%- macro cart_report(r, replaced, missing, unknown) -%}
+{%- if r.state == 'ok' -%}
+Cart ready: {{ r.cart | count }} line{{ '' if r.cart | count == 1 else 's' }}, €{{ '%.2f' | format(r.total) }}.
+{%- if replaced %} Replaced: {{ replaced | join(', ') }}.{% endif %}
+{%- if missing %} Not available: {{ missing | join(', ') }}.{% endif %}
+{%- if unknown %} Not in the product table: {{ unknown | join(', ') }}.{% endif %}
+{%- elif r.state == 'logged_out' -%}
+The shop logged the bot out: log in on its screen, then run again.
+{%- elif r.state == 'challenge' -%}
+The shop asks to confirm you're human: do it on the bot's screen, then run again.
+{%- else -%}
+Grocery bot error: {{ r.error | default('unknown') }}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- Before the cart run. n: items on the list now; run_at: when the cart is filled ("06:00"). -#}
+{%- macro reminder(n, run_at) -%}
+Update the shopping list: the bot fills the shop cart tomorrow at {{ run_at }}. {{ n }} item{{ '' if n == 1 else 's' }} on the list now.
+{%- endmacro -%}
+
+{#- The session sensor changed. state: logged_out | challenge. -#}
+{%- macro needs_login(state) -%}
+{%- if state == 'logged_out' -%}
+The shop logged the bot out: open the bot's screen and log in (SMS code).
+{%- else -%}
+The shop asks the bot to confirm a human: open the bot's screen and tick the box.
+{%- endif -%}
+{%- endmacro -%}

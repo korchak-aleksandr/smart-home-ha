@@ -1,0 +1,206 @@
+# Groceries: the shopping list in HA → the online shop cart, filled by the grocery bot (stack/grocery-bot).
+# You check the cart in the shop and pay yourselves. Guide: docs/devices/groceries.md
+#
+# Needs:
+#   the grocery-bot container running and logged in (its API: 127.0.0.1:8099)
+#   a Local To-do list with the entity ID todo.groceries (Settings → Devices & services → Add → Local To-do)
+#   a time helper input_datetime.groceries_cart_time: when the cart is filled on Saturday, local time
+#     (Settings → Devices & services → Helpers → Date and/or time → Time; your schedule stays in HA, not here)
+#   stack/ha-templates/groceries_texts.example.jinja → homeassistant/config/custom_templates/groceries_texts.jinja
+#     (the notification texts: change wording or language in your copy)
+#   homeassistant/config/secrets.yaml:
+#     groceries_notify: notify.family                         # cart reports and the Friday reminder (everyone who
+#                                                             # keeps the list; a notify group, see the guide)
+#     groceries_notify_admin: notify.mobile_app_<your_phone>  # "log the bot in" requests: whoever opens its screen
+
+rest_command:
+  grocery_bot_fill:
+    url: http://127.0.0.1:8099/fill
+    method: POST
+    content_type: application/json
+    payload: "{{ {'items': items} | to_json }}"
+    timeout: 600                          # empties the cart and adds item by item at a person's pace
+  grocery_bot_check:
+    url: http://127.0.0.1:8099/check
+    method: POST
+    timeout: 180
+
+rest:
+  - resource: http://127.0.0.1:8099/state   # last known state, no request to the shop
+    scan_interval: 300
+    sensor:
+      - name: Grocery bot session
+        unique_id: grocery_bot_session
+        icon: mdi:cart-outline
+        value_template: "{{ value_json.state }}"   # ok | logged_out | challenge | error | unknown
+        json_attributes: [time, command]
+
+# Numbers for the history in Grafana (stack/ha-packages/monitoring.yaml exports sensor.grocery_*).
+template:
+  - sensor:
+      - name: Grocery bot session code
+        unique_id: grocery_bot_session_code
+        icon: mdi:cart-check
+        # 1 logged in, 0 logged out, -1 human check asked, -2 bot error
+        state: "{{ {'ok': 1, 'logged_out': 0, 'challenge': -1, 'error': -2}[states('sensor.grocery_bot_session')] }}"
+        availability: "{{ states('sensor.grocery_bot_session') in ['ok', 'logged_out', 'challenge', 'error'] }}"
+      - name: Grocery bot last check
+        unique_id: grocery_bot_last_check
+        device_class: timestamp
+        state: "{{ (state_attr('sensor.grocery_bot_session', 'time') | int) | timestamp_custom('%Y-%m-%dT%H:%M:%S%z') }}"
+        availability: "{{ state_attr('sensor.grocery_bot_session', 'time') | int(0) > 0 }}"
+  - triggers:
+      - trigger: event
+        event_type: groceries_cart_filled
+    sensor:
+      - name: Grocery cart lines
+        unique_id: grocery_cart_lines
+        icon: mdi:cart
+        state: "{{ trigger.event.data.lines }}"
+      - name: Grocery cart total
+        unique_id: grocery_cart_total
+        icon: mdi:cash
+        unit_of_measurement: EUR
+        state: "{{ trigger.event.data.total }}"
+      - name: Grocery items replaced
+        unique_id: grocery_items_replaced
+        icon: mdi:swap-horizontal
+        state: "{{ trigger.event.data.replaced }}"
+      - name: Grocery items not available
+        unique_id: grocery_items_not_available
+        icon: mdi:cart-remove
+        state: "{{ trigger.event.data.missing }}"
+      - name: Grocery items not in table
+        unique_id: grocery_items_not_in_table
+        icon: mdi:help-circle-outline
+        state: "{{ trigger.event.data.unknown }}"
+
+script:
+  groceries_fill_cart:
+    alias: "Groceries: fill the shop cart"
+    description: "stack/ha-packages/groceries.yaml in the smart-home-ha repo"
+    icon: mdi:cart-arrow-down
+    mode: single
+    sequence:
+      - action: todo.get_items
+        target:
+          entity_id: todo.groceries
+        data:
+          status: needs_action
+        response_variable: todo
+      - variables:
+          items: "{{ todo['todo.groceries']['items'] | map(attribute='summary') | list }}"
+      - if: "{{ items | count == 0 }}"
+        then:
+          - stop: The shopping list is empty
+      - action: rest_command.grocery_bot_fill
+        data:
+          items: "{{ items }}"
+        response_variable: bot
+        continue_on_error: true
+      - variables:
+          r: >-
+            {{ bot.content if bot is defined and bot.status == 200 and bot.content is mapping
+               else {'state': 'error', 'error': 'no answer from the grocery bot'} }}
+          lines: "{{ r['items'] | default([]) }}"
+          added: "{{ lines | selectattr('id') | map(attribute='names') | sum(start=[]) }}"
+          replaced: "{{ lines | selectattr('replaced') | map(attribute='names') | sum(start=[]) }}"
+          missing: "{{ lines | rejectattr('id') | map(attribute='names') | sum(start=[]) }}"
+          unknown: "{{ r['unknown'] | default([]) }}"
+          # Texts: custom_templates/groceries_texts.jinja
+          title: "{% from 'groceries_texts.jinja' import title %}{{ title() | trim }}"
+          message: >-
+            {% from 'groceries_texts.jinja' import cart_report %}{{ cart_report(r, replaced, missing, unknown) | trim }}
+      # For the history (sensors below → Grafana): only runs that reached the cart.
+      - if: "{{ r.state == 'ok' }}"
+        then:
+          - event: groceries_cart_filled
+            event_data:
+              lines: "{{ r.cart | count }}"
+              total: "{{ r.total }}"
+              replaced: "{{ replaced | count }}"
+              missing: "{{ missing | count }}"
+              unknown: "{{ unknown | count }}"
+      # Items now in the cart are ticked off; the rest (not available, unknown) stay on the list.
+      - repeat:
+          for_each: "{{ added }}"
+          sequence:
+            - action: todo.update_item
+              target:
+                entity_id: todo.groceries
+              data:
+                item: "{{ repeat.item }}"
+                status: completed
+      - action: persistent_notification.create
+        data:
+          notification_id: groceries_cart
+          title: "{{ title }}"
+          message: "{{ message }}"
+      - action: !secret groceries_notify
+        data:
+          title: "{{ title }}"
+          message: "{{ message }}"
+          data:
+            url: https://www.alphamega.com.cy/en/cart   # tap the notification: the cart in the shop
+
+automation:
+  # A day before the cart run: time to add what's missing.
+  - id: groceries_list_reminder_friday
+    alias: "Groceries: remind to update the list on Friday"
+    description: "stack/ha-packages/groceries.yaml in the smart-home-ha repo"
+    triggers:
+      - trigger: time
+        at: "10:00:00"
+    conditions:
+      - condition: time
+        weekday: fri
+    actions:
+      - action: !secret groceries_notify
+        data:
+          title: "{% from 'groceries_texts.jinja' import title %}{{ title() | trim }}"
+          message: >-
+            {% from 'groceries_texts.jinja' import reminder %}
+            {{ reminder(states('todo.groceries') | int(0), states('input_datetime.groceries_cart_time')[:5]) | trim }}
+          data:
+            url: /todo?entity_id=todo.groceries   # tap the notification: the list in the HA app
+
+  - id: groceries_fill_cart_saturday
+    alias: "Groceries: fill the shop cart on Saturday"
+    description: "stack/ha-packages/groceries.yaml in the smart-home-ha repo"
+    triggers:
+      - trigger: time
+        at: input_datetime.groceries_cart_time
+    conditions:
+      - condition: time
+        weekday: sat
+    actions:
+      - action: script.groceries_fill_cart
+
+  # Opens the shop every 6 hours: shows in time when the session has to be renewed, and keeps it in use.
+  - id: groceries_bot_check
+    alias: "Groceries: check the shop session"
+    description: "stack/ha-packages/groceries.yaml in the smart-home-ha repo"
+    triggers:
+      - trigger: time_pattern
+        hours: "/6"
+        minutes: 17
+    actions:
+      - action: rest_command.grocery_bot_check
+        continue_on_error: true
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.grocery_bot_session
+
+  - id: groceries_bot_needs_login
+    alias: "Groceries: ask to log the bot in"
+    description: "stack/ha-packages/groceries.yaml in the smart-home-ha repo"
+    triggers:
+      - trigger: state
+        entity_id: sensor.grocery_bot_session
+        to: [logged_out, challenge]
+    actions:
+      - action: !secret groceries_notify_admin
+        data:
+          title: "{% from 'groceries_texts.jinja' import title %}{{ title() | trim }}"
+          message: >-
+            {% from 'groceries_texts.jinja' import needs_login %}{{ needs_login(trigger.to_state.state) | trim }}
