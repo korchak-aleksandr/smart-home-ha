@@ -94,6 +94,10 @@ examples — add your own model next to them without touching the generic docs.
 4. Tell the agent which devices you own — it will use the generic class guides and the model examples
    in `devices/` to configure them.
 
+## Further reading
+
+- [selfh.st](https://selfh.st/): self-hosting news (weekly newsletter) and a directory of self-hosted apps.
+
 ## Secrets
 
 **No secrets are stored in this repository.** All tokens, passwords, IPs and hostnames are placeholders.

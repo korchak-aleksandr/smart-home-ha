@@ -133,12 +133,15 @@ reached* (our guard), nothing when all is fine.
 
 **In Google Cloud** (the second wall, it holds even if the script is replaced):
 
-1. *APIs & Services → Enabled APIs & services → Geocoding API → Quotas & System Limits*: edit *Requests per day*
-   → e.g. 200.
-2. Same for *Routes API*: the route matrix quota (*Compute Route Matrix elements per minute*) → e.g. 20. Routes has
-   per-minute quotas only.
-3. The key restricted to these two APIs, and a budget alert (see *Google key* above). A budget only sends e-mails;
-   the quotas are what stop requests.
+Set them near the free allowance (about 10,000 a month per API, so about 300 a day): looser than the script's
+limits, so they only act if something else goes wrong.
+
+1. *APIs & Services → Enabled APIs & services → Geocoding API → Quotas & System Limits*: edit the per-day request
+   quota → e.g. 300.
+2. Same for *Routes API*: the per-day route matrix quota → e.g. 300; a per-minute one can go down to e.g. 10 (a run
+   asks for a few elements at most).
+3. The key restricted to these two APIs, and a budget alert (see *Google key* above). A budget only sends e-mails,
+   and *spend cap enforcement* in budgets doesn't cover Maps APIs: the quotas are what stop requests.
 
 ## Limitations
 
