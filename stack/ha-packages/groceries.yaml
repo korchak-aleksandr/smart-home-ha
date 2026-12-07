@@ -103,7 +103,6 @@ script:
             {{ bot.content if bot is defined and bot.status == 200 and bot.content is mapping
                else {'state': 'error', 'error': 'no answer from the grocery bot'} }}
           lines: "{{ r['items'] | default([]) }}"
-          added: "{{ lines | selectattr('id') | map(attribute='names') | sum(start=[]) }}"
           replaced: "{{ lines | selectattr('replaced') | map(attribute='names') | sum(start=[]) }}"
           missing: "{{ lines | rejectattr('id') | map(attribute='names') | sum(start=[]) }}"
           unknown: "{{ r['unknown'] | default([]) }}"
@@ -121,16 +120,8 @@ script:
               replaced: "{{ replaced | count }}"
               missing: "{{ missing | count }}"
               unknown: "{{ unknown | count }}"
-      # Items now in the cart are ticked off; the rest (not available, unknown) stay on the list.
-      - repeat:
-          for_each: "{{ added }}"
-          sequence:
-            - action: todo.update_item
-              target:
-                entity_id: todo.groceries
-              data:
-                item: "{{ repeat.item }}"
-                status: completed
+      # The list isn't touched: you tick items off yourselves when the delivery arrives, which also checks that the
+      # cart was right. Until then, every run fills the cart from the same items again.
       - action: persistent_notification.create
         data:
           notification_id: groceries_cart

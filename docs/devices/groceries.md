@@ -20,7 +20,7 @@ HA to-do list ──► script "fill the shop cart" ──► grocery-bot API (1
                                      ordinary Chromium, logged in to the shop
                                      (the shop's own requests, inside a shop tab)
                                                      │
-HA: ticks off what's in the cart, sends the report ◄─┘  "Cart ready: 12 lines, €54.30. Not available: ..."
+HA: sends the report ◄───────────────────────────────┘  "Cart ready: 12 lines, €54.30. Not available: ..."
 ```
 
 - **A real browser, not an HTTP script.** The shop sits behind a bot check (Cloudflare) that turns away plain
@@ -99,8 +99,8 @@ the restart).
 - **Run:** on Saturday at the time in `input_datetime.groceries_cart_time` (local time), or any time: *Settings → Automations & scenes → Scripts → Groceries:
   fill the shop cart*. Tap the report notification to open the cart in the shop.
 - **Report:** lines and total; *Replaced* (an approved replacement went in), *Not available* (no product or
-  replacement could be added), *Not in the product table* (add it to `products.yaml`). Items in the cart are ticked
-  off the list; the others stay.
+  replacement could be added), *Not in the product table* (add it to `products.yaml`). The list isn't changed: tick items
+  off yourselves when the delivery arrives (that also checks the cart was right).
 - **Session sensor** `sensor.grocery_bot_session`: `ok`, `logged_out` (log in on the bot's screen), `challenge`
   (tick the human check there), `error` (the browser is down or the shop's page changed: see
   `docker logs grocery-bot` and run `bot.py status` by hand).
