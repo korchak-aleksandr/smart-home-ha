@@ -3,7 +3,9 @@
 #
 # Needs:
 #   the grocery-bot container running and logged in (its API: 127.0.0.1:8099)
-#   a Local To-do list with the entity ID todo.groceries (Settings → Devices & services → Add → Local To-do)
+#   Local To-do lists whose entity IDs start with todo.groceries: one list (todo.groceries) or one per group
+#     (todo.groceries_dairy, todo.groceries_household, ...). Unticked items = to buy, ticked = at home.
+#     (Settings → Devices & services → Add → Local To-do, then change the entity ID)
 #   a time helper input_datetime.groceries_cart_time: when the cart is filled on Saturday, local time
 #     (Settings → Devices & services → Helpers → Date and/or time → Time; your schedule stays in HA, not here)
 #   stack/ha-templates/groceries_texts.example.jinja → homeassistant/config/custom_templates/groceries_texts.jinja
@@ -82,14 +84,22 @@ script:
     icon: mdi:cart-arrow-down
     mode: single
     sequence:
+      - variables:
+          lists: "{{ states.todo | map(attribute='entity_id') | select('match', 'todo\\.groceries') | list }}"
+      - if: "{{ lists | count == 0 }}"
+        then:
+          - stop: No todo.groceries* lists
       - action: todo.get_items
         target:
-          entity_id: todo.groceries
+          entity_id: "{{ lists }}"
         data:
           status: needs_action
         response_variable: todo
       - variables:
-          items: "{{ todo['todo.groceries']['items'] | map(attribute='summary') | list }}"
+          items: >-
+            {% set ns = namespace(items=[]) %}
+            {% for l in lists %}{% set ns.items = ns.items + (todo[l]['items'] | map(attribute='summary') | list) %}{% endfor %}
+            {{ ns.items }}
       - if: "{{ items | count == 0 }}"
         then:
           - stop: The shopping list is empty
@@ -151,7 +161,8 @@ automation:
           title: "{% from 'groceries_texts.jinja' import title %}{{ title() | trim }}"
           message: >-
             {% from 'groceries_texts.jinja' import reminder %}
-            {{ reminder(states('todo.groceries') | int(0), states('input_datetime.groceries_cart_time')[:5]) | trim }}
+            {% set n = states.todo | selectattr('entity_id', 'match', 'todo\\.groceries') | map(attribute='state') | map('int', 0) | sum %}
+            {{ reminder(n, states('input_datetime.groceries_cart_time')[:5]) | trim }}
           data:
             url: /todo?entity_id=todo.groceries   # tap the notification: the list in the HA app
 

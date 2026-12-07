@@ -57,8 +57,12 @@ HA: sends the report ◄──────────────────�
    `grocery-bot/data/products.yaml` (owner 1001, mode 600) and add your products. The product ID is the number in
    the product link (`...&productId=123456`) and under the name in the cart. No restart needed.
 4. **Home Assistant:**
-   - *Settings → Devices & services → Add integration → Local To-do*, then set the list's entity ID to
-     `todo.groceries`.
+   - *Settings → Devices & services → Add integration → Local To-do*: one list with the entity ID `todo.groceries`,
+     or one list per group (aisles, like a paper list): `todo.groceries_produce`, `todo.groceries_dairy`, ...
+     The bot reads every list whose entity ID starts with `todo.groceries`.
+   - Optional page: a dashboard (*Settings → Dashboards → Add*, sections view) with a built-in *To-do list* card per
+     group, a button running `script.groceries_fill_cart` and a link to the shop cart; add it to the Home page as a
+     shortcut.
    - Notifications: a notify group for everyone who keeps the list, in a package of your own (it names your
      phones, so it stays on the server), e.g. `packages/family_notify.yaml`:
      ```yaml
@@ -93,6 +97,8 @@ the restart).
 
 ## Use
 
+- **Ticks:** keep your usual items in the lists. Unticked = to buy, ticked = at home. Ran out → untick; delivered →
+  tick. The bot fills the cart with every unticked item and never changes the lists.
 - **List items:** a name or alias from `products.yaml`, any case, optionally with a number: `Rice`, `rice 2`,
   `2 rice`, `rice x2`. The same product twice adds up. Without a number, `qty` from the table.
 - **Reminder:** Friday 10:00, to everyone in `groceries_notify`: update the list (tap: opens it in the HA app).
