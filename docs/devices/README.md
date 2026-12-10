@@ -29,6 +29,7 @@ vendor cloud.
 - [Outdoor conditions](outdoor-conditions.md): air quality, UV, Saharan dust, sea temperature
 - [Pharmacies on duty](pharmacies.md) (Cyprus): today and tomorrow, nearest first, route and call links
 - [Groceries](groceries.md): shopping list in HA → online shop cart, filled by a bot on the server
+- [Troodos](troodos.md) (Cyprus): mountain roads, pistes, snow and the webcam on one page
 - [Air quality monitors](air-quality.md)
 - [Dehumidifiers](dehumidifier.md)
 - [Robot vacuums](robot-vacuum.md)

@@ -1,0 +1,147 @@
+# Troodos (Cyprus mountains): road and piste conditions from the Cyprus Ski Federation, plus the North Face webcam.
+# Guide: docs/devices/troodos.md
+#
+# Needs:
+#   stack/ha-dashboards/troodos.yaml → homeassistant/config/dashboards/troodos.yaml (the page)
+#   stack/ha-templates/troodos_texts.example.jinja → homeassistant/config/custom_templates/troodos_texts.jinja
+#     (all words on the page: change wording or language in your copy; it can also name the road you usually take)
+
+# One page with every road and piste status, updated by the federation a few times a day (no API: HTML).
+scrape:
+  - resource: https://www.cyprusski.com/piste-road-conditions
+    scan_interval: 3600                  # the federation updates by hand a few times a day
+    sensor:
+      # Roads: values from the site's fixed list, e.g. "Open", "4X4 or car with chains", "Closed".
+      - {name: Troodos road Karvounas - Troodos, unique_id: troodos_road_karvounas_troodos, icon: mdi:road-variant,
+         select: ".field--name-field-karvounas-troodos .field__item"}
+      - {name: Troodos road Platres - Troodos, unique_id: troodos_road_platres_troodos, icon: mdi:road-variant,
+         select: ".field--name-field-platres-troodos .field__item"}
+      - {name: Troodos road Prodromos - Dias, unique_id: troodos_road_prodromos_dias, icon: mdi:road-variant,
+         select: ".field--name-field-prodromos-dias .field__item"}
+      - {name: Troodos road Troodos - Sun Valley, unique_id: troodos_road_troodos_sun_valley, icon: mdi:road-variant,
+         select: ".field--name-field-troodos-sun-valley .field__item"}
+      - {name: Troodos road Troodos - Dias, unique_id: troodos_road_troodos_dias, icon: mdi:road-variant,
+         select: ".field--name-field-troodos-dias .field__item"}
+      - {name: Troodos road Prodromos - Sun Valley, unique_id: troodos_road_prodromos_sun_valley, icon: mdi:road-variant,
+         select: ".field--name-field-prodromos-sun-valley .field__item"}
+      # Pistes: OPEN / CLOSED. Entity IDs follow the names ("Sun Valley I" → sensor.troodos_piste_sun_valley_i).
+      - {name: Troodos piste Sun Valley I, unique_id: troodos_piste_sun_valley_1, icon: mdi:ski,
+         select: ".field--name-field-sun-valley-1-aphrodite .field__item"}
+      - {name: Troodos piste Family Run Sun Valley, unique_id: troodos_piste_family_run_sun_valley, icon: mdi:ski,
+         select: ".field--name-field-family-run-sv-1-beginners- .field__item"}
+      - {name: Troodos piste Sun Valley II, unique_id: troodos_piste_sun_valley_2, icon: mdi:ski,
+         select: ".field--name-field-sun-valley-2-hermes .field__item"}
+      - {name: Troodos piste Sun Valley baby lift, unique_id: troodos_piste_sun_valley_baby_lift, icon: mdi:ski,
+         select: ".field--name-field-sun-valley-baby-lift .field__item"}
+      - {name: Troodos piste North Face I, unique_id: troodos_piste_north_face_1, icon: mdi:ski,
+         select: ".field--name-field-north-face-1-dias .field__item"}
+      - {name: Troodos piste Family Run Dias, unique_id: troodos_piste_family_run_dias, icon: mdi:ski,
+         select: ".field--name-field-family-run .field__item"}
+      - {name: Troodos piste North Face II, unique_id: troodos_piste_north_face_2, icon: mdi:ski,
+         select: ".field--name-field-north-face-2-hera .field__item"}
+      # Free text under the pistes: "Temperature near Dias restaurant: 0 Degrees Celsius.", "Max Snow depth ...: 5 CM".
+      - name: Troodos temperature
+        unique_id: troodos_temperature
+        select: ".pst-rd-cont-body"
+        value_template: >-
+          {% set m = value | regex_findall('Temperature[^:]*:\s*(-?\d+(?:[.,]\d+)?)', ignorecase=true) %}
+          {{ m[0] | replace(',', '.') | float if m else none }}
+        device_class: temperature
+        unit_of_measurement: "°C"
+      - name: Troodos snow depth
+        unique_id: troodos_snow_depth
+        select: ".pst-rd-cont-body"
+        value_template: >-
+          {% set m = value | regex_findall('Snow depth[^:]*:\s*(\d+)', ignorecase=true) %}
+          {{ m[0] | int if m else none }}
+        icon: mdi:snowflake
+        unit_of_measurement: cm
+      - name: Troodos conditions updated
+        unique_id: troodos_conditions_updated
+        select: ".Piste-Road-Cond time"   # the road block's "Updated" (the piste block has its own, usually the same)
+        index: 1
+        attribute: datetime
+        device_class: timestamp
+
+# Everything the page shows, in one sensor that keeps the last good answer when the site is down (trigger-based
+# template sensors keep their attributes, also across restarts). State: the worst road level.
+template:
+  - triggers:
+      - trigger: state
+        entity_id:
+          - sensor.troodos_conditions_updated
+          - sensor.troodos_road_karvounas_troodos
+          - sensor.troodos_road_platres_troodos
+          - sensor.troodos_road_prodromos_dias
+          - sensor.troodos_road_troodos_sun_valley
+          - sensor.troodos_road_troodos_dias
+          - sensor.troodos_road_prodromos_sun_valley
+          - sensor.troodos_piste_sun_valley_i
+          - sensor.troodos_piste_north_face_i
+          - sensor.troodos_temperature
+          - sensor.troodos_snow_depth
+        not_to: [unavailable, unknown]
+      - trigger: homeassistant
+        event: start
+      - trigger: event                 # after Developer tools → YAML → Template entities (reload)
+        event_type: event_template_reloaded
+      - trigger: time_pattern          # catch up even when no status changed
+        minutes: 5
+    variables:
+      roads_now: >-
+        {% set ns = namespace(l=[]) %}
+        {% for e, n in [['karvounas_troodos', 'Karvounas – Troodos'], ['platres_troodos', 'Platres – Troodos'],
+                        ['prodromos_dias', 'Prodromos – Dias'], ['troodos_sun_valley', 'Troodos – Sun Valley'],
+                        ['troodos_dias', 'Troodos – Dias'], ['prodromos_sun_valley', 'Prodromos – Sun Valley']] %}
+          {% set s = states('sensor.troodos_road_' ~ e) %}
+          {% if s not in ['unavailable', 'unknown', ''] %}
+            {% set t = s | lower %}
+            {% set lv = 'closed' if 'clos' in t else 'chains' if ('4x4' in t or 'chain' in t) else 'open' if 'open' in t else 'unknown' %}
+            {% set ns.l = ns.l + [{'id': e, 'name': n, 'status': s, 'level': lv}] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.l }}
+      pistes_now: >-
+        {% set ns = namespace(l=[]) %}
+        {% for e, n in [['sun_valley_i', 'Sun Valley I (Aphrodite)'], ['family_run_sun_valley', 'Family Run Sun Valley'],
+                        ['sun_valley_ii', 'Sun Valley II (Hermes)'], ['sun_valley_baby_lift', 'Sun Valley baby lift'],
+                        ['north_face_i', 'North Face I (Dias)'], ['family_run_dias', 'Family Run (Dias)'],
+                        ['north_face_ii', 'North Face II (Hera)']] %}
+          {% set s = states('sensor.troodos_piste_' ~ e) %}
+          {% if s not in ['unavailable', 'unknown', ''] %}
+            {% set ns.l = ns.l + [{'id': e, 'name': n, 'status': s, 'level': 'open' if 'open' in s | lower else 'closed'}] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.l }}
+    sensor:
+      - name: Troodos conditions
+        unique_id: troodos_conditions
+        icon: mdi:image-filter-hdr
+        state: >-
+          {% set r = roads_now if roads_now | count else (this.attributes.roads | default([])) %}
+          {% set lv = r | map(attribute='level') | list %}
+          {{ 'closed' if 'closed' in lv else 'chains' if 'chains' in lv else 'open' if lv and lv | select('eq', 'open') | list | count == lv | count else 'unknown' }}
+        attributes:
+          roads: "{{ roads_now if roads_now | count else (this.attributes.roads | default([])) }}"
+          pistes: "{{ pistes_now if pistes_now | count else (this.attributes.pistes | default([])) }}"
+          temperature: >-
+            {% set v = states('sensor.troodos_temperature') %}
+            {{ v | float if is_number(v) else this.attributes.temperature | default(none) }}
+          snow_cm: >-
+            {% set v = states('sensor.troodos_snow_depth') %}
+            {{ v | int if is_number(v) else this.attributes.snow_cm | default(none) }}
+          site_updated: >-
+            {% set v = states('sensor.troodos_conditions_updated') %}
+            {{ v if v not in ['unavailable', 'unknown'] else this.attributes.site_updated | default(none) }}
+          fetched: "{{ now().isoformat() if roads_now | count else this.attributes.fetched | default(none) }}"
+
+# The page, hidden from the sidebar; the Home dashboard links to it with a shortcut (/troodos-conditions/status).
+lovelace:
+  dashboards:
+    troodos-conditions:
+      mode: yaml
+      filename: dashboards/troodos.yaml
+      title: Troodos
+      icon: mdi:image-filter-hdr
+      show_in_sidebar: false
+      require_admin: false

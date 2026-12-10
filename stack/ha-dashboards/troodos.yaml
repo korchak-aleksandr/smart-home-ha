@@ -1,0 +1,39 @@
+# Troodos page (stack/ha-packages/troodos.yaml). Guide: docs/devices/troodos.md
+# Install to: homeassistant/config/dashboards/troodos.yaml. Registered in troodos.yaml (lovelace → dashboards), hidden
+# from the sidebar; opened from a shortcut on the Home dashboard. Every word on it comes from
+# custom_templates/troodos_texts.jinja (English example: stack/ha-templates/troodos_texts.example.jinja).
+title: Troodos
+views:
+  - title: Troodos
+    path: status
+    subview: true              # back arrow instead of the sidebar menu
+    back_path: /home
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        column_span: 2
+        cards:
+          - type: markdown
+            grid_options: {columns: full}
+            content: >-
+              {% from 'troodos_texts.jinja' import summary %}
+              {{ summary(states.sensor.troodos_conditions,
+                         states('sensor.troodos_conditions_updated') in ['unavailable', 'unknown']) }}
+      - type: grid
+        cards:
+          - type: markdown
+            grid_options: {columns: full}
+            # now() re-renders the card every minute: a new picture without a camera integration.
+            content: >-
+              {% from 'troodos_texts.jinja' import camera %}{{ camera((now().timestamp() // 60) | int) }}
+      - type: grid
+        cards:
+          - type: markdown
+            grid_options: {columns: full}
+            content: >-
+              {% from 'troodos_texts.jinja' import roads %}{{ roads(states.sensor.troodos_conditions) }}
+          - type: markdown
+            grid_options: {columns: full}
+            content: >-
+              {% from 'troodos_texts.jinja' import pistes %}{{ pistes(states.sensor.troodos_conditions) }}

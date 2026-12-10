@@ -1,0 +1,60 @@
+{#- Words and layout of the Troodos page (stack/ha-dashboards/troodos.yaml). Guide: docs/devices/troodos.md
+    Copy to homeassistant/config/custom_templates/troodos_texts.jinja and change the wording or language there: your
+    copy stays on the server, updates of the page don't touch it. After editing: Developer tools → YAML → Reload
+    "Custom Jinja2 templates". Keep the macro names and arguments.
+    c: the sensor.troodos_conditions state (attributes: roads, pistes, temperature, snow_cm, site_updated). -#}
+
+{#- The road you usually take (an id from the roads list, e.g. platres_troodos), shown on top. Empty: none. -#}
+{%- macro my_road() -%}{%- endmacro -%}
+
+{%- macro icon(level) -%}{{ {'open': '🟢', 'chains': '🟡', 'closed': '🔴'}.get(level, '⚪') }}{%- endmacro -%}
+{%- macro road_text(r) -%}
+{{ {'open': 'open', 'chains': '4×4 or snow chains only', 'closed': 'closed'}.get(r.level, r.status) }}
+{%- endmacro -%}
+
+{%- macro summary(c, site_down) -%}
+{%- if not c or not c.attributes.roads -%}
+No data from the Cyprus Ski Federation yet.
+{%- else -%}
+{%- set a = c.attributes -%}
+{%- set mine = a.roads | selectattr('id', 'eq', my_road() | trim) | list -%}
+{%- if mine %}
+## {{ icon(mine[0].level) }} {{ mine[0].name }}: {{ road_text(mine[0]) | trim }}
+Other roads: {{ icon(c.state) }} {{ road_text({'level': c.state, 'status': c.state}) | trim }} at worst.
+{%- else %}
+## {{ icon(c.state) }} Roads to Troodos: {{ road_text({'level': c.state, 'status': c.state}) | trim }}
+{%- endif %}
+
+⛷ Pistes: **{{ a.pistes | selectattr('level', 'eq', 'open') | list | count }} of {{ a.pistes | count }}** open
+{%- if a.snow_cm is not none %} · ❄️ snow **{{ a.snow_cm }} cm**{% endif %}
+{%- if a.temperature is not none %} · 🌡 **{{ a.temperature | round(0) | int }} °C**{% endif %}
+
+<small>Cyprus Ski Federation
+{%- if a.site_updated %}, updated {{ as_local(as_datetime(a.site_updated)).strftime('%d.%m %H:%M') }}{% endif %}
+{%- if site_down %}. The site isn't answering now: these are the last known conditions.{% endif %}</small>
+{%- endif -%}
+{%- endmacro -%}
+
+{%- macro camera(t) -%}
+### 📷 North Face webcam
+<a href="https://www.cyprusski.com/north-face-camera"><img src="https://www.meteology.gr/cam/troodos/troodos.png?t={{ t }}" width="100%"></a>
+<small>New picture every minute · tap to open the site</small>
+{%- endmacro -%}
+
+{%- macro roads(c) -%}
+### 🛣 Roads
+{%- for r in (c.attributes.roads if c else []) %}
+- {{ icon(r.level) }} **{{ r.name }}**: {{ road_text(r) | trim }}{% if r.id == my_road() | trim %} ← yours{% endif %}
+{%- endfor %}
+{%- endmacro -%}
+
+{%- macro pistes(c) -%}
+{%- set p = c.attributes.pistes if c else [] -%}
+<details><summary><b>⛷ Pistes: {{ p | selectattr('level', 'eq', 'open') | list | count }} of {{ p | count }} open</b></summary>
+
+{% for r in p %}
+- {{ icon(r.level) }} {{ r.name }}: {{ 'open' if r.level == 'open' else 'closed' }}
+{% endfor %}
+Lifts run 9:00–16:00 in season.
+</details>
+{%- endmacro -%}
