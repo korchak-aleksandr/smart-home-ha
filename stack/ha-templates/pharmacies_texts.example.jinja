@@ -1,0 +1,60 @@
+{#- Words and layout of the pharmacies page (stack/ha-dashboards/pharmacies.yaml). Guide: docs/devices/pharmacies.md
+    Copy to homeassistant/config/custom_templates/pharmacies_texts.jinja and change the wording or language there:
+    your copy stays on the server, updates of the page don't touch it. After editing: Developer tools → YAML → Reload
+    "Custom Jinja2 templates". Keep the macro names and arguments.
+    s: the sensor.pharmacies_on_duty state (attributes: today, tomorrow, last_night, google, google_usage, error, ...). -#}
+
+{%- macro date_label(date) -%}{{ as_datetime(date).strftime('%a %-d %b') }}{%- endmacro -%}
+
+{#- One day's list. folded: inside a spoiler, with hint next to the title. -#}
+{%- macro day(s, key, title, folded, hint='') -%}
+{% set d = s.attributes.get(key) if s else none %}
+{% set when = title ~ (' · ' ~ date_label(d.date) if d else '') %}
+{% if folded %}<details><summary><b>{{ when }}</b> {{ hint }}</summary>{% else %}## {{ when }}{% endif %}
+
+{% if not d or not d.pharmacies %}
+No data yet.
+{% else %}{% for p in d.pharmacies %}
+### {{ p.name_latin }}
+<small>{{ p.name }}</small><br>
+<ha-icon icon="mdi:map-marker-outline"></ha-icon> {{ p.address_latin }}{% if p.town_latin not in p.address_latin %}, {{ p.town_latin }}{% endif %}{% if p.note_latin %}<br><small><i>{{ p.note_latin }}</i></small>{% endif %}<br>
+<ha-icon icon="mdi:car"></ha-icon> <b>{% if p.distance_km is not none %}{{ '~' if p.approx }}{{ p.distance_km }} km{% if p.duration_min %} · {{ p.duration_min }} min{% endif %}{% else %}distance unknown{% endif %}</b><br>
+<ha-icon icon="mdi:directions"></ha-icon> [Route]({{ p.maps_url }}){% if p.tel %} &nbsp;&nbsp; <ha-icon icon="mdi:phone"></ha-icon> [{{ p.phone_display }}]({{ p.tel }}){% endif %}
+{% if not loop.last %}
+
+---
+{% endif %}
+{% endfor %}{% endif %}
+{% if folded %}
+
+</details>
+{% endif %}
+{%- endmacro -%}
+
+{#- Today open; after midnight also "last night" (yesterday's pharmacies, folded). -#}
+{%- macro today(s) -%}
+{{ day(s, 'today', 'Today', false) }}
+{% if s and s.attributes.get('last_night') %}
+
+---
+
+{{ day(s, 'last_night', 'Last night', true, '(may still be open, tap to show)') }}
+{% endif %}
+{%- endmacro -%}
+
+{%- macro tomorrow(s) -%}
+{{ day(s, 'tomorrow', 'Tomorrow', true, '(tap to show)') }}
+{%- endmacro -%}
+
+{%- macro footer(s) -%}
+{%- set a = s.attributes if s else {} -%}
+<small>Duty rota: Ministry of Health (data.gov.cy). Driving distance from home.
+{% if a.get('google') == 'on' %}Locations and routes: Google.
+{% else %}"~" = approximate location. Routes: OSRM, without traffic.{% endif %}
+{% if a.get('updated') %}Updated {{ relative_time(as_datetime(a.updated)) }} ago.{% endif %}
+{% set u = a.get('google_usage') %}
+{% if a.get('google') in ['on', 'limited', 'failing'] and u %}<br>Google requests today (our limit): geocoding {{ u.geocoding.today }}/{{ u.geocoding.limit_day }}, routes {{ u.routes.today }}/{{ u.routes.limit_day }}.{% endif %}
+{% if a.get('google') == 'limited' %}<br><b>Google paused or our daily limit reached</b>, using OpenStreetMap.{% endif %}
+{% if a.get('google') == 'failing' %}<br><b>Google key not working</b>, using OpenStreetMap.{% endif %}
+{% if a.get('error') %}<br><b>{{ a.error }}</b>{% endif %}</small>
+{%- endmacro -%}

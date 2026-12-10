@@ -6,7 +6,9 @@ pharmacy apps, from the official source.
 
 Files: [`stack/ha-tools/pharmacies.py`](../../stack/ha-tools/pharmacies.py) (fetches, locates and sorts),
 [`stack/ha-packages/pharmacies.yaml`](../../stack/ha-packages/pharmacies.yaml) (sensor, midnight refresh, page
-registration), [`stack/ha-dashboards/pharmacies.yaml`](../../stack/ha-dashboards/pharmacies.yaml) (the page).
+registration), [`stack/ha-dashboards/pharmacies.yaml`](../../stack/ha-dashboards/pharmacies.yaml) (the page),
+[`stack/ha-templates/pharmacies_texts.example.jinja`](../../stack/ha-templates/pharmacies_texts.example.jinja) (every
+word on the page: copy it once and change the wording or language in your copy).
 
 ## Sources
 
@@ -79,10 +81,12 @@ after midnight; the folded block keeps it one tap away without guessing.
    scp stack/ha-tools/pharmacies.py homeserver:/tmp/
    scp stack/ha-packages/pharmacies.yaml homeserver:/tmp/pkg-pharmacies.yaml
    scp stack/ha-dashboards/pharmacies.yaml homeserver:/tmp/dash-pharmacies.yaml
+   scp stack/ha-templates/pharmacies_texts.example.jinja homeserver:/tmp/pharmacies_texts.jinja
    ssh homeserver 'C=/opt/smart-home/homeassistant/config
      sudo install -D -m 644 /tmp/pharmacies.py $C/tools/pharmacies.py
      sudo install -D -m 644 /tmp/pkg-pharmacies.yaml $C/packages/pharmacies.yaml
      sudo install -D -m 644 /tmp/dash-pharmacies.yaml $C/dashboards/pharmacies.yaml
+     sudo install -D -m 644 /tmp/pharmacies_texts.jinja $C/custom_templates/pharmacies_texts.jinja   # first time only
      docker exec homeassistant python3 /config/tools/pharmacies.py | head -c 300; echo
      cd /opt/smart-home && docker compose restart homeassistant'
    ```

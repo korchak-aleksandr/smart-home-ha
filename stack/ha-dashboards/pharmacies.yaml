@@ -4,6 +4,8 @@
 # Today on top. Folded (<details>) under it: "last night" (after midnight until 08:00: yesterday's pharmacies, which
 # may still be open) and tomorrow. Names and addresses: Latin transliteration first, the official Greek name under
 # it (shop signs are in Greek). "~" before a distance: the location is approximate (street or town).
+# Every word on the page comes from custom_templates/pharmacies_texts.jinja
+# (English example: stack/ha-templates/pharmacies_texts.example.jinja).
 title: Pharmacies
 views:
   - title: Pharmacies
@@ -17,70 +19,15 @@ views:
         cards:
           - type: markdown
             grid_options: {columns: full}
-            content: |-
-              {% macro day(key, title, folded, hint='') %}
-              {% set d = state_attr('sensor.pharmacies_on_duty', key) %}
-              {% set when = title ~ (' · ' ~ as_datetime(d.date).strftime('%a %-d %b') if d else '') %}
-              {% if folded %}<details><summary><b>{{ when }}</b> {{ hint }}</summary>{% else %}## {{ when }}{% endif %}
-
-              {% if not d or not d.pharmacies %}
-              No data yet.
-              {% else %}{% for p in d.pharmacies %}
-              ### {{ p.name_latin }}
-              <small>{{ p.name }}</small><br>
-              <ha-icon icon="mdi:map-marker-outline"></ha-icon> {{ p.address_latin }}{% if p.town_latin not in p.address_latin %}, {{ p.town_latin }}{% endif %}{% if p.note_latin %}<br><small><i>{{ p.note_latin }}</i></small>{% endif %}<br>
-              <ha-icon icon="mdi:car"></ha-icon> <b>{% if p.distance_km is not none %}{{ '~' if p.approx }}{{ p.distance_km }} km{% if p.duration_min %} · {{ p.duration_min }} min{% endif %}{% else %}distance unknown{% endif %}</b><br>
-              <ha-icon icon="mdi:directions"></ha-icon> [Route]({{ p.maps_url }}){% if p.tel %} &nbsp;&nbsp; <ha-icon icon="mdi:phone"></ha-icon> [{{ p.phone_display }}]({{ p.tel }}){% endif %}
-              {% if not loop.last %}
-
-              ---
-              {% endif %}
-              {% endfor %}{% endif %}
-              {% if folded %}
-
-              </details>
-              {% endif %}
-              {% endmacro %}
-              {{ day('today', 'Today', false) }}
-              {% if state_attr('sensor.pharmacies_on_duty', 'last_night') %}
-
-              ---
-
-              {{ day('last_night', 'Last night', true, '(may still be open, tap to show)') }}
-              {% endif %}
+            content: >-
+              {% from 'pharmacies_texts.jinja' import today %}{{ today(states.sensor.pharmacies_on_duty) }}
       - type: grid
         cards:
           - type: markdown
             grid_options: {columns: full}
-            content: |-
-              {% set d = state_attr('sensor.pharmacies_on_duty', 'tomorrow') %}
-              <details><summary><b>Tomorrow{% if d %} · {{ as_datetime(d.date).strftime('%a %-d %b') }}{% endif %}</b> (tap to show)</summary>
-
-              {% if not d or not d.pharmacies %}
-              No data yet.
-              {% else %}{% for p in d.pharmacies %}
-              ### {{ p.name_latin }}
-              <small>{{ p.name }}</small><br>
-              <ha-icon icon="mdi:map-marker-outline"></ha-icon> {{ p.address_latin }}{% if p.town_latin not in p.address_latin %}, {{ p.town_latin }}{% endif %}{% if p.note_latin %}<br><small><i>{{ p.note_latin }}</i></small>{% endif %}<br>
-              <ha-icon icon="mdi:car"></ha-icon> <b>{% if p.distance_km is not none %}{{ '~' if p.approx }}{{ p.distance_km }} km{% if p.duration_min %} · {{ p.duration_min }} min{% endif %}{% else %}distance unknown{% endif %}</b><br>
-              <ha-icon icon="mdi:directions"></ha-icon> [Route]({{ p.maps_url }}){% if p.tel %} &nbsp;&nbsp; <ha-icon icon="mdi:phone"></ha-icon> [{{ p.phone_display }}]({{ p.tel }}){% endif %}
-              {% if not loop.last %}
-
-              ---
-              {% endif %}
-              {% endfor %}{% endif %}
-
-              </details>
+            content: >-
+              {% from 'pharmacies_texts.jinja' import tomorrow %}{{ tomorrow(states.sensor.pharmacies_on_duty) }}
           - type: markdown
             grid_options: {columns: full}
-            content: |-
-              {% set s = 'sensor.pharmacies_on_duty' %}
-              <small>Duty rota: Ministry of Health (data.gov.cy). Driving distance from home.
-              {% if state_attr(s, 'google') == 'on' %}Locations and routes: Google.
-              {% else %}"~" = approximate location. Routes: OSRM, without traffic.{% endif %}
-              {% if state_attr(s, 'updated') %}Updated {{ relative_time(as_datetime(state_attr(s, 'updated'))) }} ago.{% endif %}
-              {% set u = state_attr(s, 'google_usage') %}
-              {% if state_attr(s, 'google') in ['on', 'limited', 'failing'] and u %}<br>Google requests today (our limit): geocoding {{ u.geocoding.today }}/{{ u.geocoding.limit_day }}, routes {{ u.routes.today }}/{{ u.routes.limit_day }}.{% endif %}
-              {% if state_attr(s, 'google') == 'limited' %}<br><b>Google paused or our daily limit reached</b>, using OpenStreetMap.{% endif %}
-              {% if state_attr(s, 'google') == 'failing' %}<br><b>Google key not working</b>, using OpenStreetMap.{% endif %}
-              {% if state_attr(s, 'error') %}<br><b>{{ state_attr(s, 'error') }}</b>{% endif %}</small>
+            content: >-
+              {% from 'pharmacies_texts.jinja' import footer %}{{ footer(states.sensor.pharmacies_on_duty) }}
