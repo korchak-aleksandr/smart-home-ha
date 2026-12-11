@@ -26,6 +26,10 @@ rest_command:
     url: http://127.0.0.1:8099/check
     method: POST
     timeout: 180
+  grocery_bot_check_table:
+    url: http://127.0.0.1:8099/check-table
+    method: POST
+    timeout: 1200                         # opens every product page at a person's pace: a few minutes
 
 rest:
   - resource: http://127.0.0.1:8099/state   # last known state, no request to the shop
@@ -114,12 +118,14 @@ script:
                else {'state': 'error', 'error': 'no answer from the grocery bot'} }}
           lines: "{{ r['items'] | default([]) }}"
           replaced: "{{ lines | selectattr('replaced') | map(attribute='names') | sum(start=[]) }}"
-          missing: "{{ lines | rejectattr('id') | map(attribute='names') | sum(start=[]) }}"
+          missing: "{{ lines | selectattr('problem', 'eq', 'out_of_stock') | map(attribute='names') | sum(start=[]) }}"
+          gone: "{{ lines | selectattr('problem', 'eq', 'gone') | map(attribute='names') | sum(start=[]) }}"
+          renamed: "{{ r['renamed'] | default([]) }}"
           unknown: "{{ r['unknown'] | default([]) }}"
           # Texts: custom_templates/groceries_texts.jinja
           title: "{% from 'groceries_texts.jinja' import title %}{{ title() | trim }}"
           message: >-
-            {% from 'groceries_texts.jinja' import cart_report %}{{ cart_report(r, replaced, missing, unknown) | trim }}
+            {% from 'groceries_texts.jinja' import cart_report %}{{ cart_report(r, replaced, missing, unknown, gone, renamed) | trim }}
       # For the history (sensors below → Grafana): only runs that reached the cart.
       - if: "{{ r.state == 'ok' }}"
         then:
@@ -128,7 +134,7 @@ script:
               lines: "{{ r.cart | count }}"
               total: "{{ r.total }}"
               replaced: "{{ replaced | count }}"
-              missing: "{{ missing | count }}"
+              missing: "{{ missing | count + gone | count }}"
               unknown: "{{ unknown | count }}"
       # The list isn't touched: you tick items off yourselves when the delivery arrives, which also checks that the
       # cart was right. Until then, every run fills the cart from the same items again.
@@ -192,6 +198,34 @@ automation:
       - action: homeassistant.update_entity
         target:
           entity_id: sensor.grocery_bot_session
+
+  # Friday evening, before the Saturday run: are all product IDs in products.yaml still on the site, under the same
+  # name? Only problems are reported (to whoever maintains the table).
+  - id: groceries_check_product_table
+    alias: "Groceries: check the product table on Friday"
+    description: "stack/ha-packages/groceries.yaml in the smart-home-ha repo"
+    triggers:
+      - trigger: time
+        at: "18:00:00"
+    conditions:
+      - condition: time
+        weekday: fri
+    actions:
+      - action: rest_command.grocery_bot_check_table
+        response_variable: bot
+        continue_on_error: true
+      - variables:
+          r: >-
+            {{ bot.content if bot is defined and bot.status == 200 and bot.content is mapping
+               else {'state': 'error', 'error': 'no answer from the grocery bot'} }}
+          message: >-
+            {% from 'groceries_texts.jinja' import table_report %}{{ table_report(r) | trim }}
+      - if: "{{ message | length > 0 }}"
+        then:
+          - action: !secret groceries_notify_admin
+            data:
+              title: "{% from 'groceries_texts.jinja' import title %}{{ title() | trim }}"
+              message: "{{ message }}"
 
   - id: groceries_bot_needs_login
     alias: "Groceries: ask to log the bot in"

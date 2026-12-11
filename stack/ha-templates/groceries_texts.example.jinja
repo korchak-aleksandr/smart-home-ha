@@ -5,20 +5,35 @@
 
 {%- macro title() -%}Groceries{%- endmacro -%}
 
-{#- After a cart run. r: the bot's answer (r.state, r.cart, r.total, r.error);
-    replaced, missing, unknown: shopping list items. -#}
-{%- macro cart_report(r, replaced, missing, unknown) -%}
+{#- After a cart run. r: the bot's answer (r.state, r.cart, r.total, r.error); replaced, missing (out of stock),
+    unknown (not in products.yaml), gone (product IDs no longer on the site): shopping list items;
+    renamed: products whose shop name changed (id, was, now; they were still added). -#}
+{%- macro cart_report(r, replaced, missing, unknown, gone=[], renamed=[]) -%}
 {%- if r.state == 'ok' -%}
 Cart ready: {{ r.cart | count }} line{{ '' if r.cart | count == 1 else 's' }}, €{{ '%.2f' | format(r.total) }}.
 {%- if replaced %} Replaced: {{ replaced | join(', ') }}.{% endif %}
 {%- if missing %} Not available: {{ missing | join(', ') }}.{% endif %}
-{%- if unknown %} Not in the product table: {{ unknown | join(', ') }}.{% endif %}
+{%- if gone %} No longer on the site, update the product table: {{ gone | join(', ') }}.{% endif %}
+{%- if unknown %} Add by hand: {{ unknown | join(', ') }}.{% endif %}
+{%- for c in renamed %} Check: {{ c.key or c.id }} is now "{{ c.now }}" (was "{{ c.was }}").{% endfor %}
 {%- elif r.state == 'logged_out' -%}
 The shop logged the bot out: log in on its screen, then run again.
 {%- elif r.state == 'challenge' -%}
 The shop asks to confirm you're human: do it on the bot's screen, then run again.
 {%- else -%}
 Grocery bot error: {{ r.error | default('unknown') }}
+{%- endif -%}
+{%- endmacro -%}
+
+{#- Weekly check of products.yaml. r: r.state, r.checked, r.gone [{key, id}], r.renamed [{key, id, was, now}].
+    Empty result = nothing to say (no notification). -#}
+{%- macro table_report(r) -%}
+{%- if r.state != 'ok' -%}
+Product table check didn't run: {{ r.error | default(r.state) }}.
+{%- elif r.gone or r.renamed -%}
+Product table: {{ r.checked }} product IDs checked.
+{%- for g in r.gone %} {{ g.key }}: ID {{ g.id }} is no longer on the site.{% endfor %}
+{%- for c in r.renamed %} {{ c.key }}: ID {{ c.id }} is now "{{ c.now }}" (was "{{ c.was }}").{% endfor %}
 {%- endif -%}
 {%- endmacro -%}
 

@@ -99,20 +99,27 @@ the restart).
 
 - **Ticks:** keep your usual items in the lists. Unticked = to buy, ticked = at home. Ran out → untick; delivered →
   tick. The bot fills the cart with every unticked item and never changes the lists.
-- **List items:** a name or alias from `products.yaml`, any case, optionally with a number: `Rice`, `rice 2`,
-  `2 rice`, `rice x2`. The same product twice adds up. Without a number, `qty` from the table.
+- **List items:** a name from `products.yaml` (keys = the item names in the HA lists, exactly; aliases optional),
+  any case. The whole name is matched first, so numbers that belong to a product stay part of it (`Milk 2 l`); then
+  a number at either end is the quantity: `rice 2`, `2 rice`, `rice x2`. The same product twice adds up. Without a
+  number, `qty` from the table. Keep counts out of item names (`Cucumbers`, not `Cucumbers (4)`).
 - **Reminder:** Friday 10:00, to everyone in `groceries_notify`: update the list (tap: opens it in the HA app).
 - **Run:** on Saturday at the time in `input_datetime.groceries_cart_time` (local time), or any time: *Settings → Automations & scenes → Scripts → Groceries:
   fill the shop cart*. Tap the report notification to open the cart in the shop.
-- **Report:** lines and total; *Replaced* (an approved replacement went in), *Not available* (no product or
-  replacement could be added), *Not in the product table* (add it to `products.yaml`). The list isn't changed: tick items
-  off yourselves when the delivery arrives (that also checks the cart was right).
+- **Report:** lines and total; *Replaced* (an approved replacement went in), *Not available* (out of stock, no
+  replacement could be added), *No longer on the site* (every ID of the item returns 404: update `products.yaml`),
+  *Add by hand* (not in `products.yaml`), *Check: … is now "…"* (the shop renamed a product; it was still added).
+  The list isn't changed: tick items off yourselves when the delivery arrives (that also checks the cart was right).
+- **Product IDs change** (new packs, delisted products). The bot keeps `data/state/catalog.json` (ID → the shop's name,
+  last seen) and every Friday at 18:00 opens each ID in `products.yaml` (`bot.py check-table`, a few minutes at a
+  person's pace). Problems only (gone IDs, renamed products) go to `groceries_notify_admin`, a day before the run.
 - **Session sensor** `sensor.grocery_bot_session`: `ok`, `logged_out` (log in on the bot's screen), `challenge`
   (tick the human check there), `error` (the browser is down or the shop's page changed: see
   `docker logs grocery-bot` and run `bot.py status` by hand).
 
 Command line, inside the container (`docker exec grocery-bot python3 /app/bot.py ...`): `status`, `show`,
-`fill "rice 2" buckwheat`, `set 123456:2 234567:1` (by product ID), `add ...` (without emptying), `clear`.
+`fill "rice 2" buckwheat`, `set 123456:2 234567:1` (by product ID), `add ...` (without emptying), `clear`,
+`check-table`.
 
 ## The shop's requests
 
