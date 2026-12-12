@@ -80,6 +80,14 @@ template:
         unique_id: grocery_items_not_in_table
         icon: mdi:help-circle-outline
         state: "{{ trigger.event.data.unknown }}"
+      # The last cart report, for the groceries page (state: when; attribute message: the notification text)
+      - name: Grocery cart report
+        unique_id: grocery_cart_report
+        icon: mdi:clipboard-text-outline
+        device_class: timestamp
+        state: "{{ now().isoformat() }}"
+        attributes:
+          message: "{{ trigger.event.data.message }}"
 
 script:
   groceries_fill_cart:
@@ -118,14 +126,24 @@ script:
                else {'state': 'error', 'error': 'no answer from the grocery bot'} }}
           lines: "{{ r['items'] | default([]) }}"
           replaced: "{{ lines | selectattr('replaced') | map(attribute='names') | sum(start=[]) }}"
-          missing: "{{ lines | selectattr('problem', 'eq', 'out_of_stock') | map(attribute='names') | sum(start=[]) }}"
-          gone: "{{ lines | selectattr('problem', 'eq', 'gone') | map(attribute='names') | sum(start=[]) }}"
+          # Not landed at all (out of stock / gone, and no search replacement either):
+          missing: "{{ lines | rejectattr('id') | selectattr('problem', 'eq', 'out_of_stock') | map(attribute='names') | sum(start=[]) }}"
+          gone: "{{ lines | rejectattr('id') | selectattr('problem', 'eq', 'gone') | map(attribute='names') | sum(start=[]) }}"
           renamed: "{{ r['renamed'] | default([]) }}"
+          # Added from the shop's search instead: [{names, from, name, confident}]
+          searched: >-
+            {% set ns = namespace(l=[]) %}
+            {% for i in lines if i.search is defined %}{% set ns.l = ns.l + [dict(i.search, names=i.names)] %}{% endfor %}
+            {{ ns.l }}
+          # The search couldn't help because it was unavailable (our limit or the shop's search failed)
+          search_failed: >-
+            {{ lines | rejectattr('id') | selectattr('search_failed', 'defined')
+               | selectattr('search_failed', 'in', ['quota', 'error']) | map(attribute='names') | sum(start=[]) }}
           unknown: "{{ r['unknown'] | default([]) }}"
           # Texts: custom_templates/groceries_texts.jinja
           title: "{% from 'groceries_texts.jinja' import title %}{{ title() | trim }}"
           message: >-
-            {% from 'groceries_texts.jinja' import cart_report %}{{ cart_report(r, replaced, missing, unknown, gone, renamed) | trim }}
+            {% from 'groceries_texts.jinja' import cart_report %}{{ cart_report(r, replaced, missing, unknown, gone, renamed, searched, search_failed) | trim }}
       # For the history (sensors below → Grafana): only runs that reached the cart.
       - if: "{{ r.state == 'ok' }}"
         then:
@@ -135,6 +153,7 @@ script:
               total: "{{ r.total }}"
               replaced: "{{ replaced | count }}"
               missing: "{{ missing | count + gone | count }}"
+              message: "{{ message }}"
               unknown: "{{ unknown | count }}"
       # The list isn't touched: you tick items off yourselves when the delivery arrives, which also checks that the
       # cart was right. Until then, every run fills the cart from the same items again.
@@ -184,13 +203,14 @@ automation:
     actions:
       - action: script.groceries_fill_cart
 
-  # Opens the shop every 6 hours: shows in time when the session has to be renewed, and keeps it in use.
+  # Opens the shop every 12 hours: shows in time when the session has to be renewed, and keeps it in use
+  # (the shop's login lasts a week from the last visit).
   - id: groceries_bot_check
     alias: "Groceries: check the shop session"
     description: "stack/ha-packages/groceries.yaml in the smart-home-ha repo"
     triggers:
       - trigger: time_pattern
-        hours: "/6"
+        hours: "/12"
         minutes: 17
     actions:
       - action: rest_command.grocery_bot_check

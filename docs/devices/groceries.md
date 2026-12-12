@@ -29,10 +29,17 @@ HA: sends the report ◄──────────────────�
 - **A person passes the checks, the bot doesn't.** The bot never logs in, never solves a "verify you are human" box,
   and doesn't hide that it's automated. When the shop asks for either, the session sensor changes, HA sends a
   notification, and you do it on the bot's screen (noVNC). The session then lasts: the shop's login cookie is set for
-  about a week, the bot-check pass for much longer. Every 6 hours HA has the bot open the cart, which shows in time
-  when a login is due.
+  about a week, the bot-check pass for much longer. Every 12 hours HA has the bot open the cart, which shows in time
+  when a login is due and keeps the login in use (it lasts a week from the last visit).
 - **Cart = exactly the list.** Each run empties the cart first, so use this shop account for the bot only.
   All products go in one request; whatever doesn't land (out of stock) is retried with the next approved replacement.
+- **Search fallback:** when neither the product nor its approved replacements land (out of stock, or the IDs are gone),
+  the bot uses the shop's own search page with the product's remembered English name, then the name without brand
+  and size, then its category. It adds the best in-stock match by itself: same category, at most twice the price;
+  same brand (+3), same size (+3), same fat/percent (+2, a preference, not a must) and shared words rank it. The report
+  marks matches without the same brand, size and percent "check". No questions asked: fix it in the cart before paying.
+  Searches are capped (25 per run, 100 per day, counted before each request); when the cap is reached or the search
+  fails, the report says so and lists those items to add by hand.
 - **Gentle on the shop:** a few dozen requests a week, 1.5 s between them, no catalogue crawling.
 
 ## Setup
@@ -110,16 +117,19 @@ the restart).
   replacement could be added), *No longer on the site* (every ID of the item returns 404: update `products.yaml`),
   *Add by hand* (not in `products.yaml`), *Check: … is now "…"* (the shop renamed a product; it was still added).
   The list isn't changed: tick items off yourselves when the delivery arrives (that also checks the cart was right).
-- **Product IDs change** (new packs, delisted products). The bot keeps `data/state/catalog.json` (ID → the shop's name,
-  last seen) and every Friday at 18:00 opens each ID in `products.yaml` (`bot.py check-table`, a few minutes at a
-  person's pace). Problems only (gone IDs, renamed products) go to `groceries_notify_admin`, a day before the run.
+- **Product IDs change** (new packs, delisted products). The bot keeps `data/state/catalog.json` (ID → the shop's
+  name, brand, category, size, price, stock, last seen). Every Friday at 18:00 `bot.py check-table` refreshes it from
+  the shop's search, 12 IDs per request (about ten requests for a hundred IDs); only IDs the search doesn't return get
+  their product page opened (404 = gone). Problems only (gone IDs, renamed products) go to `groceries_notify_admin`.
+  The catalog is what the search fallback compares candidates with.
+- **The page** (if you made one) can show the last report: `sensor.grocery_cart_report` (attribute `message`).
 - **Session sensor** `sensor.grocery_bot_session`: `ok`, `logged_out` (log in on the bot's screen), `challenge`
   (tick the human check there), `error` (the browser is down or the shop's page changed: see
   `docker logs grocery-bot` and run `bot.py status` by hand).
 
 Command line, inside the container (`docker exec grocery-bot python3 /app/bot.py ...`): `status`, `show`,
 `fill "rice 2" buckwheat`, `set 123456:2 234567:1` (by product ID), `add ...` (without emptying), `clear`,
-`check-table`.
+`check-table`, `suggest "Milk 2 l" ...` (what the search fallback would add; nothing is added).
 
 ## The shop's requests
 

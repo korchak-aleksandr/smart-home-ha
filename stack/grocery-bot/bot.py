@@ -12,7 +12,8 @@ person does it on the bot's screen (noVNC). Guide: docs/devices/groceries.md
   bot.py set 123456:2 234567:1    empty the cart, then add exactly these
   bot.py clear                    empty the cart
   bot.py fill "Rice" "pasta 2"    empty the cart, then add the shopping list items mapped by products.yaml
-  bot.py check-table              open every product ID in products.yaml: gone (404) or renamed? (no cart changes)
+  bot.py check-table              every product ID in products.yaml: refresh the catalog, gone (404)? (no cart changes)
+  bot.py suggest "Milk 2 l" ...   what the search fallback would add for these table items (no cart changes)
   bot.py serve                    HTTP API for Home Assistant on 127.0.0.1:8099 (started by the container)
 
 Output: one JSON object.
@@ -27,15 +28,22 @@ products.yaml (/data/products.yaml, your own list, not in git): what each shoppi
 A list item is matched by its whole name first ("Milk 2 l" stays a name), then with a number split off, which
 overrides qty: "rice 2", "2 rice", "rice x2".
 
-Product IDs can change (a new pack, a delisted product). The bot keeps a catalog (/data/state/catalog.json: ID → the
-shop's name, last seen) and reports, without blocking the cart: a product whose shop name changed, and for an item
-that didn't land, whether its IDs still exist (out of stock) or are gone (404: update products.yaml).
+Product IDs can change (a new pack, a delisted product). The bot keeps a catalog (/data/state/catalog.json: ID →
+the shop's name, brand, category, size, price, last seen; filled from the cart and from the weekly check-table, which
+asks the shop's own search for 12 IDs at a time) and reports, without blocking the cart: a product whose shop name
+changed, and for an item that didn't land, whether its IDs still exist (out of stock) or are gone (404).
+
+Search fallback: when neither the product nor its approved replacements land, the bot searches the shop for the
+remembered English name and adds the best in-stock match by itself (same category, at most twice the price; brand,
+size and shared words rank it). "Confident" = same brand and size. Searches are capped per run and per day.
 """
+import datetime
 import fcntl
 import json
 import re
 import sys
 import time
+from urllib.parse import quote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import yaml
@@ -48,6 +56,12 @@ CDP = "http://127.0.0.1:9222"
 STATE_FILE = "/data/state/status.json"
 CATALOG = "/data/state/catalog.json"
 PRODUCT_PAGE = SHOP + "/en/groceries?productId="
+SEARCH_PAGE = SHOP + "/usearch?q="       # the shop's search page; it loads its results as JSON from its search service
+SEARCH_QUOTA = "/data/state/search_quota.json"
+SEARCH_PER_RUN = 25                      # searches per run (cart fill or table check) ...
+SEARCH_PER_DAY = 100                     # ... and per day: a bug must not hammer the shop
+SEARCH_BATCH = 12                        # product IDs per search (the shop returns 12 results a page)
+MAX_PRICE_RATIO = 2.0                    # a search replacement may cost at most twice the remembered price
 LOCK_FILE = "/data/state/lock"
 PRODUCTS = "/data/products.yaml"
 LISTEN = ("127.0.0.1", 8099)
@@ -142,6 +156,142 @@ def remember(catalog, pid, name, key=None):
     return None
 
 
+class SearchUnavailable(Exception):
+    """reason: quota (our limits) or error (the shop's search didn't answer)."""
+
+
+SIZE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(kg|gr|g|ml|lt|l|pcs|pc)\b", re.I)
+UNIT = {"kg": ("g", 1000), "gr": ("g", 1), "g": ("g", 1), "ml": ("ml", 1), "lt": ("ml", 1000), "l": ("ml", 1000),
+        "pcs": ("pcs", 1), "pc": ("pcs", 1)}
+
+
+def size_of(title):
+    """'Fresh Milk 3% Fat 2 L' → '2000ml', 'Haloumi 225 g' → '225g' (the last size in the name), or None."""
+    m = SIZE.findall(title or "")
+    if not m:
+        return None
+    value, unit = m[-1]
+    base, factor = UNIT[unit.lower()]
+    return f"{float(value.replace(',', '.')) * factor:g}{base}"
+
+
+def words(text, drop=()):
+    """Lower-case words of a product name without the size and without words in drop (e.g. the brand)."""
+    text = SIZE.sub(" ", (text or "").lower())
+    return {w for w in re.findall(r"[a-z\u0370-\u03ff]{2,}", text) if w not in drop}
+
+
+PERCENT = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
+
+
+def percents(text):
+    """{'3%'} for 'Fresh Milk 3% Fat 2 L': fat and similar shares; a preference when ranking, not a requirement."""
+    return {f"{float(v.replace(',', '.')):g}%" for v in PERCENT.findall(text or "")}
+
+
+def short_query(name, brand):
+    """The name without brand, sizes and percents, word order kept: 'Cottage Cheese with Raspberry Fat'."""
+    drop = words(brand or "")
+    text = PERCENT.sub(" ", SIZE.sub(" ", name or ""))
+    return " ".join(w for w in re.findall(r"[^\W\d_]{2,}", text) if w.lower() not in drop)
+
+
+def product_info(x):
+    """One product from the shop's search JSON → the fields the catalog keeps."""
+    def first(v):                             # the search returns some fields as lists
+        return (v[0] if v else None) if isinstance(v, list) else v
+    title = " ".join(str(first(x.get("title")) or "").split())
+    paths = x.get("categoryPath") or []
+    paths = [str(c) for c in (paths if isinstance(paths, list) else [paths])]
+    leaves = {c.split(">")[-1].strip() for c in paths if c.strip()}
+    deepest = max(paths, key=lambda c: c.count(">"), default="")      # a product can sit in several categories
+    stock = [v for k, v in x.items() if k.startswith("stockStatus")]
+    try:
+        price = float(first(x.get("price"))) or None
+    except (TypeError, ValueError):
+        price = None
+    return {"id": str(first(x.get("sku"))), "name": title, "brand": str(first(x.get("brand")) or "").strip() or None,
+            "category": deepest.split(">")[-1].strip() or None, "categories": sorted(leaves),
+            "size": size_of(title), "price": price,
+            "heavy": first(x.get("isHeavy")), "in_stock": any(str(v).lower() == "in stock" for v in stock)}
+
+
+class Searcher:
+    """The shop's search, through its own search page, within SEARCH_PER_RUN and SEARCH_PER_DAY."""
+
+    def __init__(self, page):
+        self.page, self.used, self.unavailable = page, 0, None
+
+    def __call__(self, query):
+        if self.unavailable:
+            raise SearchUnavailable(self.unavailable)
+        today = datetime.date.today().isoformat()
+        try:
+            with open(SEARCH_QUOTA) as f:
+                quota = json.load(f)
+        except (OSError, ValueError):
+            quota = {}
+        if quota.get("day") != today:
+            quota = {"day": today, "count": 0}
+        if self.used >= SEARCH_PER_RUN or quota["count"] >= SEARCH_PER_DAY:
+            self.unavailable = "quota"
+            raise SearchUnavailable("quota")
+        quota["count"] += 1                         # counted before the request: a crash still counts
+        self.used += 1
+        try:
+            with open(SEARCH_QUOTA, "w") as f:
+                json.dump(quota, f)
+        except OSError:
+            pass
+        try:
+            with self.page.expect_response(lambda r: "search.unbxd.io" in r.url and "/search?" in r.url,
+                                           timeout=30000) as info:
+                self.page.goto(SEARCH_PAGE + quote(query) + "&rows=12&start=0", wait_until="domcontentloaded",
+                               timeout=60000)
+            data = info.value.json()
+        except Exception as e:
+            self.unavailable = "error"
+            raise SearchUnavailable("error") from e
+        finally:
+            time.sleep(PAUSE)
+        return [product_info(x) for x in (data.get("response") or {}).get("products") or []]
+
+
+def enrich(catalog, info, key=None):
+    """Remember everything the search said about a product; returns a rename (see remember) or None."""
+    change = remember(catalog, info["id"], info["name"], key)
+    catalog[info["id"]].update({k: info[k] for k in ("brand", "category", "size", "price", "heavy", "in_stock")})
+    return change
+
+
+def rank(ref, candidates, exclude):
+    """Search results that can stand in for ref (a catalog entry), best first, with a confident flag."""
+    brand = (ref.get("brand") or "").lower()
+    ref_words = words(ref.get("name"), words(brand))
+    ranked = []
+    for c in candidates:
+        if c["id"] in exclude or not c["in_stock"]:
+            continue
+        if ref.get("category") and c.get("categories") and \
+                ref["category"].lower() not in {x.lower() for x in c["categories"]}:
+            continue
+        if ref.get("price") and c.get("price") and c["price"] > MAX_PRICE_RATIO * ref["price"]:
+            continue
+        c_words = words(c["name"], words(brand))
+        shared = len(ref_words & c_words) / max(1, len(ref_words | c_words))
+        if not shared:
+            continue
+        same_brand = bool(brand) and (c.get("brand") or "").lower() == brand
+        same_size = bool(ref.get("size")) and c.get("size") == ref.get("size")
+        ref_pct = percents(ref.get("name"))
+        same_pct = bool(ref_pct) and percents(c["name"]) == ref_pct
+        score = 3 * same_brand + 3 * same_size + 2 * same_pct + 4 * shared
+        closeness = -abs((c.get("price") or 0) - (ref.get("price") or 0))
+        confident = same_brand and same_size and (same_pct or not ref_pct)
+        ranked.append((score, closeness, {**c, "confident": confident}))
+    return [c for _, _, c in sorted(ranked, key=lambda t: (t[0], t[1]), reverse=True)]
+
+
 def norm(s):
     # case- and space-insensitive; Russian ё matches е
     return " ".join(str(s).lower().replace("ё", "е").split())
@@ -203,6 +353,41 @@ def parse_items(args):
     return items
 
 
+def find_replacements(searcher, ref, exclude):
+    """Search for ref's name, then without brand and sizes, then its category; stop at the first query with matches.
+    Returns (ranked candidates, queries tried). Raises SearchUnavailable."""
+    queries, tried = [ref["name"], short_query(ref["name"], ref.get("brand")), ref.get("category")], []
+    for q in dict.fromkeys(q for q in queries if q):
+        tried.append(q)
+        ranked = rank(ref, searcher(q), exclude)
+        if ranked:
+            return ranked, tried
+    return [], tried
+
+
+def search_replace(page, searcher, catalog, w, item):
+    """Nothing from the table landed: search the shop for the remembered name and add the best match (up to 3 tries).
+    Sets item["search"] = {id, name, from, confident} or item["search_failed"] = quota | error | no_name | no_match."""
+    ref = next((dict(catalog[i], id=i) for i in w["ids"] if catalog.get(i, {}).get("name")), None)
+    if not ref:
+        item["search_failed"] = "no_name"
+        return
+    try:
+        ranked, _ = find_replacements(searcher, ref, set(w["ids"]))
+    except SearchUnavailable as e:
+        item["search_failed"] = str(e)
+        return
+    for c in ranked[:3]:
+        page.evaluate(ADD_ITEMS, [ADD, [{"id": c["id"], "qty": w["qty"]}]])
+        time.sleep(PAUSE)
+        if open_cart(page) == "ok" and c["id"] in {l["id"] for l in page.evaluate(READ_CART)}:
+            enrich(catalog, c)
+            item.update(id=c["id"], search={"id": c["id"], "name": c["name"], "from": ref["name"],
+                                            "confident": c["confident"]})
+            return
+    item["search_failed"] = "no_match"
+
+
 def run(cmd, wanted=()):
     out = {"command": cmd, "time": int(time.time())}
     with open(LOCK_FILE, "w") as lock, sync_playwright() as p:
@@ -240,6 +425,7 @@ def run(cmd, wanted=()):
                 out["renamed"] = [c for l in out["cart"] if (c := remember(catalog, l["id"], l["name"], keys.get(l["id"])))]
                 save_catalog(catalog)
             if wanted and out["state"] == "ok":
+                searcher = Searcher(page)
                 out["items"] = []
                 for i, w in enumerate(wanted):
                     pid = w["ids"][tries[i]]
@@ -250,7 +436,14 @@ def run(cmd, wanted=()):
                         found = [(t, probe(page, t)) for t in w["ids"][:tries[i] + 1]]
                         item["gone_ids"] = [t for t, r in found if r and not r["exists"]]
                         item["problem"] = "gone" if len(item["gone_ids"]) == len(found) else "out_of_stock"
+                        search_replace(page, searcher, catalog, w, item)
                     out["items"].append(item)
+                if any(i.get("search") for i in out["items"]):
+                    out["state"] = open_cart(page)
+                    out["cart"] = page.evaluate(READ_CART)
+                    out["total"] = round(sum(float((l["price"] or "0").replace(",", ".")) for l in out["cart"]), 2)
+                save_catalog(catalog)
+                out["search"] = {"used": searcher.used, "unavailable": searcher.unavailable}
         finally:
             page.close()      # only our tab; the browser and its session stay
             browser.close()   # disconnects; a browser we attached to keeps running
@@ -258,29 +451,69 @@ def run(cmd, wanted=()):
 
 
 def check_table():
-    """Every product ID in products.yaml: still there (and under which name), or gone. Doesn't touch the cart."""
+    """Every product ID in products.yaml: the shop's search (12 IDs per request) refreshes the catalog (name, brand,
+    category, size, price, stock); IDs the search doesn't return get their product page opened (404 = gone).
+    Doesn't touch the cart."""
     out = {"command": "check-table", "time": int(time.time()), "gone": [], "renamed": [], "checked": 0}
     with open(PRODUCTS) as f:
         data = yaml.safe_load(f) or {}
+    pairs = [(key, str(i)) for key, prod in data.items()
+             for i in (prod.get("id") if isinstance(prod.get("id"), list) else [prod.get("id")])]
     with open(LOCK_FILE, "w") as lock, sync_playwright() as p:
         fcntl.flock(lock, fcntl.LOCK_EX)
         browser = p.chromium.connect_over_cdp(CDP)
         page = browser.contexts[0].new_page()
         try:
             out["state"] = open_cart(page)
-            catalog = load_catalog()
-            for key, prod in (data.items() if out["state"] == "ok" else []):
-                ids = prod.get("id")
-                for pid in [str(i) for i in (ids if isinstance(ids, list) else [ids])]:
-                    r = probe(page, pid)
-                    out["checked"] += 1
-                    if r is None:
-                        continue                      # no answer: neither gone nor fine, try next week
-                    if not r["exists"]:
-                        out["gone"].append({"key": key, "id": pid})
-                    elif c := remember(catalog, pid, r["name"], key):
+            catalog, searcher, found = load_catalog(), Searcher(page), {}
+            ids = list(dict.fromkeys(pid for _, pid in pairs))
+            for n in range(0, len(ids) if out["state"] == "ok" else 0, SEARCH_BATCH):
+                try:
+                    found.update({x["id"]: x for x in searcher(",".join(ids[n:n + SEARCH_BATCH]))})
+                except SearchUnavailable:
+                    break                                   # the rest is checked page by page below
+            for key, pid in (pairs if out["state"] == "ok" else []):
+                out["checked"] += 1
+                if pid in found:
+                    if c := enrich(catalog, found[pid], key):
                         out["renamed"].append(c)
+                    continue
+                r = probe(page, pid)
+                if r is None:
+                    continue                                # no answer: neither gone nor fine, try next week
+                if not r["exists"]:
+                    out["gone"].append({"key": key, "id": pid})
+                elif c := remember(catalog, pid, r["name"], key):
+                    out["renamed"].append(c)
             save_catalog(catalog)
+            out["search"] = {"used": searcher.used, "unavailable": searcher.unavailable, "found": len(found)}
+        finally:
+            page.close()
+            browser.close()
+    return out
+
+
+def suggest(texts):
+    """Dry run of the search fallback: for each products.yaml item, the top 3 search replacements (nothing is added)."""
+    wanted, unknown = map_list(texts)
+    out = {"command": "suggest", "time": int(time.time()), "unknown": unknown, "items": []}
+    with open(LOCK_FILE, "w") as lock, sync_playwright() as p:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        browser = p.chromium.connect_over_cdp(CDP)
+        page = browser.contexts[0].new_page()
+        try:
+            out["state"] = open_cart(page)
+            catalog, searcher = load_catalog(), Searcher(page)
+            for w in (wanted if out["state"] == "ok" else []):
+                ref = next((dict(catalog[i], id=i) for i in w["ids"] if catalog.get(i, {}).get("name")), None)
+                item = {"key": w["key"], "ref": ref}
+                try:
+                    ranked, item["queries"] = find_replacements(searcher, ref, set(w["ids"])) if ref else ([], [])
+                    item["candidates"] = ranked[:3]
+                except SearchUnavailable as e:
+                    item["search_failed"] = str(e)
+                out["items"].append(item)
+            out["search"] = {"used": searcher.used, "unavailable": searcher.unavailable}
         finally:
             page.close()
             browser.close()
@@ -289,7 +522,8 @@ def check_table():
 
 def safe_run(cmd, wanted=(), extra=None):
     try:
-        out = check_table() if cmd == "check-table" else run(cmd, wanted)
+        out = check_table() if cmd == "check-table" else suggest(extra.pop("texts")) if cmd == "suggest" \
+            else run(cmd, wanted)
     except Exception as e:  # the browser is down, the page changed, ...
         out = {"command": cmd, "time": int(time.time()), "state": "error", "error": f"{type(e).__name__}: {e}"[:300]}
     out.update(extra or {})
@@ -352,7 +586,7 @@ class Api(BaseHTTPRequestHandler):
 
 def main():
     argv = sys.argv[1:]
-    cmds = ("status", "show", "add", "set", "clear", "fill", "check-table", "serve")
+    cmds = ("status", "show", "add", "set", "clear", "fill", "check-table", "suggest", "serve")
     if not argv or argv[0] not in cmds:
         raise SystemExit(__doc__)
     cmd, args = argv[0], argv[1:]
@@ -361,6 +595,8 @@ def main():
         ThreadingHTTPServer(LISTEN, Api).serve_forever()
     if cmd == "fill":
         out = fill(args)
+    elif cmd == "suggest":
+        out = safe_run("suggest", (), {"texts": args})
     else:
         out = safe_run(cmd, parse_items(args) if cmd in ("add", "set") else ())
     print(json.dumps(out, ensure_ascii=False, indent=1))

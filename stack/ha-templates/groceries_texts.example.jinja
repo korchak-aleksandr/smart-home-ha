@@ -5,17 +5,31 @@
 
 {%- macro title() -%}Groceries{%- endmacro -%}
 
-{#- After a cart run. r: the bot's answer (r.state, r.cart, r.total, r.error); replaced, missing (out of stock),
-    unknown (not in products.yaml), gone (product IDs no longer on the site): shopping list items;
-    renamed: products whose shop name changed (id, was, now; they were still added). -#}
-{%- macro cart_report(r, replaced, missing, unknown, gone=[], renamed=[]) -%}
+{#- After a cart run, one line per kind. r: the bot's answer (r.state, r.cart, r.total, r.error);
+    replaced (table replacement), missing (out of stock, nothing found), unknown (not in products.yaml),
+    gone (IDs no longer on the site), search_failed (search unavailable: our limit or the shop's error): list items;
+    renamed: [{key, id, was, now}] (still added); searched: [{names, from, name, confident}] (added from the search). -#}
+{%- macro cart_report(r, replaced, missing, unknown, gone=[], renamed=[], searched=[], search_failed=[]) -%}
 {%- if r.state == 'ok' -%}
 Cart ready: {{ r.cart | count }} line{{ '' if r.cart | count == 1 else 's' }}, €{{ '%.2f' | format(r.total) }}.
-{%- if replaced %} Replaced: {{ replaced | join(', ') }}.{% endif %}
-{%- if missing %} Not available: {{ missing | join(', ') }}.{% endif %}
-{%- if gone %} No longer on the site, update the product table: {{ gone | join(', ') }}.{% endif %}
-{%- if unknown %} Add by hand: {{ unknown | join(', ') }}.{% endif %}
-{%- for c in renamed %} Check: {{ c.key or c.id }} is now "{{ c.now }}" (was "{{ c.was }}").{% endfor %}
+{%- set by_hand = (unknown | map('regex_replace', '$', ' (not in the table)') | list)
+                 + (missing | reject('in', search_failed) | map('regex_replace', '$', ' (out of stock, no match found)') | list)
+                 + (gone | reject('in', search_failed) | map('regex_replace', '$', ' (gone from the site: update the table)') | list) %}
+{%- if by_hand %}
+✋ Add by hand: {{ by_hand | join('; ') }}.
+{%- endif %}
+{%- if search_failed %}
+⚠️ The shop's search didn't work (our limit or a site error), add by hand: {{ search_failed | join(', ') }}.
+{%- endif %}
+{%- if searched %}
+🔎 Replaced from the search: {% for x in searched %}{{ x.names | join(', ') }} → {{ x.name }}{{ '' if x.confident else ' (check)' }}{{ '; ' if not loop.last }}{% endfor %}.
+{%- endif %}
+{%- if replaced %}
+🔁 Replaced from the table: {{ replaced | join(', ') }}.
+{%- endif %}
+{%- for c in renamed %}
+✏️ Check: {{ c.key or c.id }} is now "{{ c.now }}" (was "{{ c.was }}").
+{%- endfor %}
 {%- elif r.state == 'logged_out' -%}
 The shop logged the bot out: log in on its screen, then run again.
 {%- elif r.state == 'challenge' -%}
