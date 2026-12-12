@@ -24,8 +24,9 @@ the page).
 - **`sensor.troodos_conditions`** holds everything the page shows (state: the worst road level). It's a trigger-based
   template sensor, so it keeps the last good answer when the site is down, also across restarts; the page then says
   the data is old. The site's "Updated" time is always shown.
-- **Webcam without a camera integration:** a markdown card shows the picture with the current minute in the URL, so
-  the browser loads a new frame every minute while the page is open. Tap it to open the federation's page.
+- **Webcam without a camera integration:** a markdown card shows the picture with a 5-minute time stamp in the URL,
+  so the browser loads a new frame every 5 minutes while the page is open (more often only makes the picture blink).
+  Tap it to open the federation's page.
 - **The road you usually take** goes on top: set `my_road()` in your copy of the texts (e.g. `platres_troodos` when
   you come from the Limassol side, `karvounas_troodos` from Nicosia). Empty: the page shows the worst road on top.
 

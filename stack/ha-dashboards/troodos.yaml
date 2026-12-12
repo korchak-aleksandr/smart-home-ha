@@ -24,9 +24,10 @@ views:
         cards:
           - type: markdown
             grid_options: {columns: full}
-            # now() re-renders the card every minute: a new picture without a camera integration.
+            # The picture URL changes every 5 minutes, so the card loads a new frame then (and only then: each reload
+            # blinks the picture for a moment). No camera integration needed.
             content: >-
-              {% from 'troodos_texts.jinja' import camera %}{{ camera((now().timestamp() // 60) | int) }}
+              {% from 'troodos_texts.jinja' import camera %}{{ camera((now().timestamp() // 300) | int) }}
       - type: grid
         cards:
           - type: markdown
