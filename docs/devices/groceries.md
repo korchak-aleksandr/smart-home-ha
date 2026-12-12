@@ -145,6 +145,19 @@ From the shop's own pages (Dynamicweb). If the shop changes them, this table and
 
 The cart also has a per-line *allow replacements* box: the shop substitutes an unavailable product itself.
 
+## Use it responsibly
+
+This automates your own account on a real shop's site, nothing more. Everything the bot does is what its pages do in
+a browser; it doesn't break or work around anything, and a person passes the logins and human checks. Keep it that
+way:
+
+- one household, your own account, and only for your own groceries;
+- keep the limits and the pace (`PAUSE`, `SEARCH_PER_RUN`, `SEARCH_PER_DAY`): a weekly cart is a few dozen requests;
+- respect the shop's terms of use; if they ask you to stop, stop;
+- checkout and payment stay with a person.
+
+If the shop offers an official API one day, use that instead: it's the better way for everyone.
+
 ## Security
 
 - DevTools (9222), VNC (5900), noVNC (6080) and the API (8099) listen on `127.0.0.1` only, nothing is opened in the
