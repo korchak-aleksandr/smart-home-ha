@@ -18,6 +18,9 @@ Cart ready: {{ r.cart | count }} line{{ '' if r.cart | count == 1 else 's' }}, �
 {%- if by_hand %}
 ✋ Add by hand: {{ by_hand | join('; ') }}.
 {%- endif %}
+{%- if r.stock_check is defined and r.stock_check != 'ok' %}
+⚠️ Stock wasn't checked ({{ 'our search limit' if r.stock_check == 'quota' else 'the shop\'s search failed' }}): check items at checkout.
+{%- endif %}
 {%- if search_failed %}
 ⚠️ The shop's search didn't work (our limit or a site error), add by hand: {{ search_failed | join(', ') }}.
 {%- endif %}

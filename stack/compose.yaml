@@ -96,6 +96,7 @@ services:
     environment:
       TZ: ${TZ:?set TZ in .env}
       START_URL: https://www.alphamega.com.cy/en/cart
+      STOCK_STORE: ${GROCERY_STOCK_STORE:-}   # the shop's warehouse that serves you (docs/devices/groceries.md)
     volumes:
       - ./grocery-bot/data:/data   # browser profile (the shop session: treat as a secret) and last status
       - /etc/localtime:/etc/localtime:ro

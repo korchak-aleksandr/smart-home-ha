@@ -33,11 +33,18 @@ HA: sends the report ◄──────────────────�
   when a login is due and keeps the login in use (it lasts a week from the last visit).
 - **Cart = exactly the list.** Each run empties the cart first, so use this shop account for the bot only.
   All products go in one request; whatever doesn't land (out of stock) is retried with the next approved replacement.
+- **Stock in your warehouse first.** The shop accepts out-of-stock products into the cart and only checkout refuses
+  them. So before adding, the bot asks the shop's search for the stock of every needed ID (12 per request) and takes
+  the first ID from the table that is in stock in the warehouse serving you (`GROCERY_STOCK_STORE` in `.env`: the
+  search reports `stockStatus_<N>` per warehouse; yours is the one where an item checkout called out of stock shows
+  "Out of stock"). Empty: any warehouse counts.
 - **Search fallback:** when neither the product nor its approved replacements land (out of stock, or the IDs are gone),
   the bot uses the shop's own search page with the product's remembered English name, then the name without brand
-  and size, then its category. It adds the best in-stock match by itself: same category, at most twice the price;
-  same brand (+3), same size (+3), same fat/percent (+2, a preference, not a must) and shared words rank it. The report
-  marks matches without the same brand, size and percent "check". No questions asked: fix it in the cart before paying.
+  and size, then its category. It adds the best in-stock match by itself: same category, at most twice the price,
+  and at least half of the name's key words (generic ones like "cheese" or "fresh" don't count, so ricotta isn't
+  replaced by mascarpone); same brand (+3), same size (+3), same fat/percent (+2, a preference, not a must) and shared
+  words rank it. The report
+  marks matches without the same brand, size, percent and all key words "check". No questions asked: fix it in the cart before paying.
   Searches are capped (25 per run, 100 per day, counted before each request); when the cap is reached or the search
   fails, the report says so and lists those items to add by hand.
 - **Gentle on the shop:** a few dozen requests a week, 1.5 s between them, no catalogue crawling.

@@ -33,6 +33,10 @@ the shop's name, brand, category, size, price, last seen; filled from the cart a
 asks the shop's own search for 12 IDs at a time) and reports, without blocking the cart: a product whose shop name
 changed, and for an item that didn't land, whether its IDs still exist (out of stock) or are gone (404).
 
+Stock: before adding, the bot asks the shop's search for the stock of every needed ID in your warehouse (STOCK_STORE)
+and skips IDs that are out of stock there: the shop accepts out-of-stock products into the cart and only checkout
+refuses them.
+
 Search fallback: when neither the product nor its approved replacements land, the bot searches the shop for the
 remembered English name and adds the best in-stock match by itself (same category, at most twice the price; brand,
 size and shared words rank it). "Confident" = same brand and size. Searches are capped per run and per day.
@@ -40,6 +44,7 @@ size and shared words rank it). "Confident" = same brand and size. Searches are 
 import datetime
 import fcntl
 import json
+import os
 import re
 import sys
 import time
@@ -62,6 +67,9 @@ SEARCH_PER_RUN = 25                      # searches per run (cart fill or table 
 SEARCH_PER_DAY = 100                     # ... and per day: a bug must not hammer the shop
 SEARCH_BATCH = 12                        # product IDs per search (the shop returns 12 results a page)
 MAX_PRICE_RATIO = 2.0                    # a search replacement may cost at most twice the remembered price
+# The shop's search reports stock per warehouse (stockStatus_<N>). Set STOCK_STORE to the one that serves your
+# deliveries (find it: an item checkout says is out of stock is "Out of stock" only there). Empty: any warehouse.
+STOCK_STORE = os.environ.get("STOCK_STORE", "").strip()
 LOCK_FILE = "/data/state/lock"
 PRODUCTS = "/data/products.yaml"
 LISTEN = ("127.0.0.1", 8099)
@@ -205,7 +213,8 @@ def product_info(x):
     paths = [str(c) for c in (paths if isinstance(paths, list) else [paths])]
     leaves = {c.split(">")[-1].strip() for c in paths if c.strip()}
     deepest = max(paths, key=lambda c: c.count(">"), default="")      # a product can sit in several categories
-    stock = [v for k, v in x.items() if k.startswith("stockStatus")]
+    stock = {k: str(first(v)).lower() == "in stock" for k, v in x.items() if k.startswith("stockStatus")}
+    mine = stock.get(f"stockStatus_{STOCK_STORE}") if STOCK_STORE else None
     try:
         price = float(first(x.get("price"))) or None
     except (TypeError, ValueError):
@@ -213,7 +222,7 @@ def product_info(x):
     return {"id": str(first(x.get("sku"))), "name": title, "brand": str(first(x.get("brand")) or "").strip() or None,
             "category": deepest.split(">")[-1].strip() or None, "categories": sorted(leaves),
             "size": size_of(title), "price": price,
-            "heavy": first(x.get("isHeavy")), "in_stock": any(str(v).lower() == "in stock" for v in stock)}
+            "heavy": first(x.get("isHeavy")), "in_stock": mine if mine is not None else any(stock.values())}
 
 
 class Searcher:
@@ -264,10 +273,17 @@ def enrich(catalog, info, key=None):
     return change
 
 
+# Words that say little about what a product is: a replacement must share the other ("key") words.
+GENERIC = {"fresh", "fat", "cheese", "organic", "traditional", "classic", "original", "natural", "light", "free",
+           "with", "and", "the", "of", "in", "pack", "family", "pcs", "cyprus", "authentic", "premium", "new", "pdo"}
+
+
 def rank(ref, candidates, exclude):
     """Search results that can stand in for ref (a catalog entry), best first, with a confident flag."""
     brand = (ref.get("brand") or "").lower()
     ref_words = words(ref.get("name"), words(brand))
+    key = ref_words - GENERIC or ref_words          # e.g. {ricotta}, {chicken, breast, fillet}, {porridge, oats}
+    need = (len(key) + 1) // 2                      # at least half of them: ricotta ≠ mascarpone, breast ≠ drumsticks
     ranked = []
     for c in candidates:
         if c["id"] in exclude or not c["in_stock"]:
@@ -277,17 +293,17 @@ def rank(ref, candidates, exclude):
             continue
         if ref.get("price") and c.get("price") and c["price"] > MAX_PRICE_RATIO * ref["price"]:
             continue
-        c_words = words(c["name"], words(brand))
-        shared = len(ref_words & c_words) / max(1, len(ref_words | c_words))
-        if not shared:
+        c_words = words(c["name"], words(brand) | words(c.get("brand") or ""))
+        if len(key & c_words) < need:
             continue
+        shared = len(ref_words & c_words) / max(1, len(ref_words | c_words))
         same_brand = bool(brand) and (c.get("brand") or "").lower() == brand
         same_size = bool(ref.get("size")) and c.get("size") == ref.get("size")
         ref_pct = percents(ref.get("name"))
         same_pct = bool(ref_pct) and percents(c["name"]) == ref_pct
         score = 3 * same_brand + 3 * same_size + 2 * same_pct + 4 * shared
         closeness = -abs((c.get("price") or 0) - (ref.get("price") or 0))
-        confident = same_brand and same_size and (same_pct or not ref_pct)
+        confident = same_brand and same_size and (same_pct or not ref_pct) and key <= c_words
         ranked.append((score, closeness, {**c, "confident": confident}))
     return [c for _, _, c in sorted(ranked, key=lambda t: (t[0], t[1]), reverse=True)]
 
@@ -401,11 +417,27 @@ def run(cmd, wanted=()):
                     page.evaluate(DELETE_LINE, line["line"])
                     time.sleep(PAUSE)
                 out["state"] = open_cart(page)
-            tries, todo, have = [0] * len(wanted), list(range(len(wanted))), set()
-            # Add everything in one request; whatever didn't land (out of stock), retry with the next approved
-            # replacement, until each item is in the cart or out of replacements.
+            searcher, stock, catalog = Searcher(page), {}, load_catalog()
+            keys = {i: w["key"] for w in wanted for i in w["ids"]}
+            out["renamed"] = []
+            if wanted and out["state"] == "ok":
+                # Stock in our warehouse first: the shop also puts out-of-stock products into the cart (checkout
+                # refuses them later), so "landed in the cart" doesn't mean "available". 12 IDs per search.
+                ids = list(dict.fromkeys(keys))
+                try:
+                    for n in range(0, len(ids), SEARCH_BATCH):
+                        stock.update({x["id"]: x for x in searcher(",".join(ids[n:n + SEARCH_BATCH]))})
+                    out["stock_check"] = "ok"
+                except SearchUnavailable as e:
+                    out["stock_check"] = str(e)           # IDs without an answer are tried as before
+                out["renamed"] = [c for x in stock.values() if (c := enrich(catalog, x, keys.get(x["id"])))]
+            # Per item: its IDs in table order, without those known to be out of stock in our warehouse.
+            cand = [[i for i in w["ids"] if stock.get(i, {}).get("in_stock", True)] for w in wanted]
+            tries, have = [0] * len(wanted), set()
+            todo = [i for i in range(len(wanted)) if cand[i]]
+            # Add everything in one request; whatever didn't land, retry with the next candidate.
             while todo and out["state"] == "ok":
-                batch = [{"id": wanted[i]["ids"][tries[i]], "qty": wanted[i]["qty"]} for i in todo]
+                batch = [{"id": cand[i][tries[i]], "qty": wanted[i]["qty"]} for i in todo]
                 page.evaluate(ADD_ITEMS, [ADD, batch])
                 time.sleep(PAUSE)
                 out["state"] = open_cart(page)
@@ -414,28 +446,28 @@ def run(cmd, wanted=()):
                 have = {l["id"] for l in page.evaluate(READ_CART)}
                 retry = []
                 for i in todo:
-                    if wanted[i]["ids"][tries[i]] not in have and tries[i] + 1 < len(wanted[i]["ids"]):
+                    if cand[i][tries[i]] not in have and tries[i] + 1 < len(cand[i]):
                         tries[i] += 1
                         retry.append(i)
                 todo = retry
             if out["state"] == "ok":
                 out["cart"] = page.evaluate(READ_CART)
                 out["total"] = round(sum(float((l["price"] or "0").replace(",", ".")) for l in out["cart"]), 2)
-                catalog, keys = load_catalog(), {i: w["key"] for w in wanted for i in w["ids"]}
-                out["renamed"] = [c for l in out["cart"] if (c := remember(catalog, l["id"], l["name"], keys.get(l["id"])))]
+                out["renamed"] += [c for l in out["cart"] if (c := remember(catalog, l["id"], l["name"], keys.get(l["id"])))]
                 save_catalog(catalog)
             if wanted and out["state"] == "ok":
-                searcher = Searcher(page)
                 out["items"] = []
                 for i, w in enumerate(wanted):
-                    pid = w["ids"][tries[i]]
+                    pid = cand[i][tries[i]] if cand[i] else None
+                    landed = pid is not None and pid in have
                     item = {"key": w["key"], "names": w["names"], "qty": w["qty"],
-                            "id": pid if pid in have else None, "replaced": pid in have and tries[i] > 0}
-                    if pid not in have:
-                        # Out of stock, or IDs gone? Open each tried product page (404 = gone).
-                        found = [(t, probe(page, t)) for t in w["ids"][:tries[i] + 1]]
+                            "id": pid if landed else None, "replaced": landed and pid != w["ids"][0]}
+                    if not landed:
+                        # Known to the search = exists (out of stock). The rest: open the product page (404 = gone).
+                        found = [(t, probe(page, t)) for t in w["ids"] if t not in stock]
                         item["gone_ids"] = [t for t, r in found if r and not r["exists"]]
-                        item["problem"] = "gone" if len(item["gone_ids"]) == len(found) else "out_of_stock"
+                        all_gone = bool(found) and len(found) == len(w["ids"]) and len(item["gone_ids"]) == len(found)
+                        item["problem"] = "gone" if all_gone else "out_of_stock"
                         search_replace(page, searcher, catalog, w, item)
                     out["items"].append(item)
                 if any(i.get("search") for i in out["items"]):
