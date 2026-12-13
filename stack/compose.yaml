@@ -3,7 +3,8 @@
 # Rules (docs/05-docker.md, docs/decisions/0001-docker-on-single-host.md):
 # - every image is pinned to an explicit version, never "latest";
 # - no bare "HOST:CONTAINER" port mappings (they bypass the firewall); use network_mode: host or bind to 127.0.0.1;
-# - runtime data lives next to this file in per-service directories, which are backed up and never committed.
+# - runtime data lives next to this file in per-service directories, which are backed up and never committed;
+# - services with a database or other state get stop_grace_period: 1m, so a stop never cuts a write short.
 
 name: smart-home
 
@@ -28,6 +29,7 @@ services:
     security_opt:
       - apparmor:unconfined
     restart: unless-stopped
+    stop_grace_period: 1m          # time to close its database on stop/recreate (Docker default: 10 s, then kill)
 
   mosquitto:
     container_name: mosquitto
@@ -39,6 +41,7 @@ services:
       - ./mosquitto/config:/mosquitto/config:ro   # mosquitto.conf + acl from git, passwd created on the server
       - ./mosquitto/data:/mosquitto/data          # persistence (retained messages)
     restart: unless-stopped
+    stop_grace_period: 1m
 
   # Thread border router: bridges Thread devices (via a USB radio with OpenThread RCP firmware) and the LAN.
   # The Home Assistant OTBR app, repackaged to run without the Supervisor (docs/06-home-assistant.md#10-matter-and-thread).
@@ -67,6 +70,7 @@ services:
       - /dev/serial:/dev/serial:ro
       - ./otbr:/data/thread        # Thread network credentials: losing them means re-pairing every Thread device
     restart: unless-stopped
+    stop_grace_period: 1m
 
   # Matter controller (matter.js server, the successor of python-matter-server). Home Assistant's Matter integration
   # talks to it over ws://127.0.0.1:5580/ws.
@@ -83,6 +87,7 @@ services:
     volumes:
       - ./matter-server:/data      # Matter fabric credentials: losing them means re-pairing every Matter device
     restart: unless-stopped
+    stop_grace_period: 1m
 
   # Grocery bot: an ordinary Chromium logged in to the online shop, scripted over the DevTools protocol to fill the
   # cart from the shopping list (docs/devices/groceries.md). Built locally from grocery-bot/ (base image pinned there).
@@ -101,6 +106,7 @@ services:
       - ./grocery-bot/data:/data   # browser profile (the shop session: treat as a secret) and last status
       - /etc/localtime:/etc/localtime:ro
     restart: unless-stopped
+    stop_grace_period: 1m
 
   # ---------------------------------------------------------------------------------------------------------------
   # Monitoring (docs/08-monitoring.md, docs/decisions/0005-monitoring.md).
@@ -127,6 +133,7 @@ services:
       - ./monitoring:/etc/monitoring:ro
       - ./secrets:/etc/secrets:ro                       # tokens for authenticated targets (HA), not in git
     restart: unless-stopped
+    stop_grace_period: 1m
 
   node-exporter:
     container_name: node-exporter
@@ -219,3 +226,4 @@ services:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
     restart: unless-stopped
+    stop_grace_period: 1m
