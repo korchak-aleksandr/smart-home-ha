@@ -192,8 +192,10 @@ services:
       - --housekeeping_interval=45s                     # = its scrape interval (monitoring/scrape.yaml); fewer wakeups
       - --store_container_labels=false
       - --whitelisted_container_labels=com.docker.compose.service
-      # Keep cardinality low: per-CPU, per-process and network-protocol details aren't needed.
-      - --disable_metrics=percpu,process,sched,tcp,udp,advtcp,hugetlb,referenced_memory,cpu_topology,resctrl,cpuset,memory_numa
+      # Collect only what the dashboards use (an allow-list: a new cAdvisor version can't switch extra groups on).
+      # Notably off: "disk" (per-container filesystem usage: walks every container's files, cAdvisor's costliest
+      # group), pressure, task states, per-CPU and network-protocol details.
+      - --enable_metrics=cpu,memory,network,diskIO,oom_event
     # Reads container metadata from the Docker socket under /var/run. Trusted infrastructure exporter only,
     # see docs/decisions/0005-monitoring.md.
     volumes:
