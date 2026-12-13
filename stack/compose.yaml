@@ -10,7 +10,7 @@ name: smart-home
 services:
   homeassistant:
     container_name: homeassistant
-    image: ghcr.io/home-assistant/home-assistant:2026.11.2
+    image: ghcr.io/home-assistant/home-assistant:2026.12.2
     # Host networking: device discovery (mDNS/zeroconf, SSDP) and many local integrations need it,
     # and the host firewall (ufw) applies to it, unlike published ports.
     network_mode: host
@@ -110,7 +110,7 @@ services:
 
   victoriametrics:
     container_name: victoriametrics
-    image: victoriametrics/victoria-metrics:v1.156.0
+    image: victoriametrics/victoria-metrics:v1.158.0
     network_mode: host
     command:
       - -httpListenAddr=127.0.0.1:8428                    # API + vmui, local only (use Grafana Explore instead)
@@ -201,7 +201,7 @@ services:
 
   grafana:
     container_name: grafana
-    image: grafana/grafana:13.3.1
+    image: grafana/grafana:13.3.3
     network_mode: host                                    # LAN access on port 3000, controlled by ufw
     environment:
       GF_SERVER_HTTP_PORT: "3000"

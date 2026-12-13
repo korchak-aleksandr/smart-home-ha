@@ -63,7 +63,7 @@ The first start takes a minute or two. Then open **`http://homeserver.local:8123
 ```yaml
 services:
   homeassistant:
-    image: ghcr.io/home-assistant/home-assistant:2026.11.2
+    image: ghcr.io/home-assistant/home-assistant:2026.12.2
     network_mode: host
     environment:
       TZ: ${TZ:?set TZ in .env}
@@ -78,7 +78,7 @@ services:
 
 | Setting | Why |
 |---------|-----|
-| `image: …:2026.11.2` | **Pinned version**, the official image from GitHub Container Registry. Never `latest`: a commit must describe exactly what runs. |
+| `image: …:2026.12.2` | **Pinned version**, the official image from GitHub Container Registry. Never `latest`: a commit must describe exactly what runs. |
 | `network_mode: host` | Device discovery (mDNS/zeroconf, SSDP) and many local integrations need the host network. ufw applies to host-network containers, unlike published ports ([05](05-docker.md#5-docker-and-the-firewall)). |
 | `TZ` | Timezone, from `.env`. `:?` makes compose fail loudly if it's missing. |
 | `./homeassistant/config:/config` | All HA state: configuration, database, credentials. This is what gets backed up. |
