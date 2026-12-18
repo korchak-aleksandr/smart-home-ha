@@ -267,33 +267,39 @@ CART_EUR = '{__name__=~"hass_sensor_.*eur", entity="sensor.grocery_cart_total"}'
 SESSION_MAP = [{"type": "value", "options": {"1": {"text": "logged in", "color": "green", "index": 0},
                                              "0": {"text": "logged out", "color": "orange", "index": 1},
                                              "-1": {"text": "human check", "color": "orange", "index": 2},
-                                             "-2": {"text": "error", "color": "red", "index": 3}}}]
+                                             "-2": {"text": "error", "color": "red", "index": 3},
+                                             "-3": {"text": "site down", "color": "orange", "index": 4}}}]
 session = stat("Shop session", gro("bot_session_code"), 0, y, color_mode="background",
                desc="The bot's session in the online shop. Logged out / human check: log in or tick the box on the bot's screen.")
 session["fieldConfig"]["defaults"]["mappings"] = SESSION_MAP
 H += [session,
       stat("Last session check", f'time() - {gro("bot_last_check", "hass_sensor_timestamp_seconds")}', 4, y, unit="s", decimals=0,
-           thresholds=th(GREEN, (7 * 3600, ORANGE), (13 * 3600, RED)),
-           desc="HA has the bot open the shop every 6 hours. Older than that: the bot or its API is down."),
-      stat("Last cart: lines", gro("cart_lines"), 8, y, decimals=0),
-      stat("Last cart: total", CART_EUR, 12, y, unit="currencyEUR", decimals=2),
-      stat("Last cart: not available", gro("items_not_available"), 16, y, decimals=0, thresholds=th(GREEN, (1, ORANGE)),
+           thresholds=th(GREEN, (13 * 3600, ORANGE), (25 * 3600, RED)),
+           desc="HA has the bot open the shop every 12 hours. Older than that: the bot or its API is down."),
+      stat("Login expires in", f'{gro("bot_session_expires", "hass_sensor_timestamp_seconds")} - time()', 8, y, unit="s", decimals=0,
+           thresholds=th(RED, (24 * 3600, ORANGE), (48 * 3600, GREEN)),
+           desc="When the shop's login cookie runs out (its expiry time, read by the bot on each visit). A visit may push it further: see the history."),
+      stat("Last cart: lines", gro("cart_lines"), 12, y, w=3, decimals=0),
+      stat("Last cart: total", CART_EUR, 15, y, w=3, unit="currencyEUR", decimals=2),
+      stat("Last cart: not available", gro("items_not_available"), 18, y, w=3, decimals=0, thresholds=th(GREEN, (1, ORANGE)),
            desc="List items for which neither the product nor an approved replacement could be added."),
-      stat("Last cart: not in the table", gro("items_not_in_table"), 20, y, decimals=0, thresholds=th(GREEN, (1, ORANGE)),
+      stat("Last cart: not in the table", gro("items_not_in_table"), 21, y, w=3, decimals=0, thresholds=th(GREEN, (1, ORANGE)),
            desc="List items products.yaml doesn't know: add them there.")]
 y += 4
 timeline = {"id": nid(), "type": "state-timeline", "title": "Shop session history", "datasource": DS,
-            "gridPos": {"x": 0, "y": y, "w": 8, "h": 8},
+            "gridPos": {"x": 0, "y": y, "w": 6, "h": 8},
             "targets": [{"refId": "A", "expr": gro("bot_session_code"), "legendFormat": "session"}],
             "options": {"showValue": "auto", "mergeValues": True, "rowHeight": 0.8, "legend": {"showLegend": False}},
             "fieldConfig": {"defaults": {"mappings": SESSION_MAP, "color": {"mode": "thresholds"},
                                          "thresholds": {"mode": "absolute", "steps": [{"color": "text", "value": None}]}}, "overrides": []},
             "description": "How long the shop keeps the bot logged in: the green stretches between logins."}
+expiry = ts("Login expires in", [(f'({gro("bot_session_expires", "hass_sensor_timestamp_seconds")} - time()) / 3600', "hours left")],
+            6, y, w=6, decimals=0, desc="Rises when a visit renews the shop's login, falls otherwise: shows whether the 12-hourly checks keep the session alive.")
 runs = ts("Cart runs", [(gro("cart_lines"), "lines"), (gro("items_replaced"), "replaced"),
-                        (gro("items_not_available"), "not available"), (gro("items_not_in_table"), "not in the table")], 8, y, w=8, decimals=0)
-total = ts("Cart total", [(CART_EUR, "total")], 16, y, w=8, unit="currencyEUR", decimals=2)
+                        (gro("items_not_available"), "not available"), (gro("items_not_in_table"), "not in the table")], 12, y, w=6, decimals=0)
+total = ts("Cart total", [(CART_EUR, "total")], 18, y, w=6, unit="currencyEUR", decimals=2)
 for p in (runs, total): p["fieldConfig"]["defaults"]["custom"]["lineInterpolation"] = "stepAfter"
-H += [timeline, runs, total]
+H += [timeline, expiry, runs, total]
 y += 8
 json.dump(dashboard("home-assistant", "Home Assistant", H, desc="HA health (unavailable entities, updates, resources), allow-listed home sensors, indoor and outdoor air."),
           open(f"{OUT}/home-assistant.json", "w"), indent=1)

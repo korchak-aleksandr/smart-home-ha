@@ -19,10 +19,13 @@ websockify --web /usr/share/novnc 127.0.0.1:6080 127.0.0.1:5900 >/dev/null 2>&1 
 CHROME=$(ls -d /ms-playwright/chromium-*/chrome-linux64/chrome | head -n 1)
 # --no-sandbox: Chromium's sandbox needs user namespaces, which Docker's default profile blocks; the browser opens
 # one shop only. DevTools on 127.0.0.1: whoever reaches it controls the logged-in browser, so never expose it.
+# --disable-field-trial-config: no built-in feature experiments (this build's test config passes the JavaScript engine
+# a flag it doesn't know, printed on every page); Playwright starts its browsers the same way.
 exec "$CHROME" \
   --user-data-dir="$PROFILE" \
   --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
   --no-sandbox --disable-dev-shm-usage \
+  --disable-field-trial-config \
   --no-first-run --no-default-browser-check \
   --lang=en-GB --window-position=0,0 --window-size=1366,900 \
   --disk-cache-size=52428800 \

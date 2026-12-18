@@ -6,7 +6,7 @@ Everything happens inside a shop tab with the browser's own cookies: the same re
 It never logs in or passes the human check by itself: when the shop asks for either, it reports the state and a
 person does it on the bot's screen (noVNC). Guide: docs/devices/groceries.md
 
-  bot.py status                   state of the session: ok | challenge | logged_out | error
+  bot.py status                   state of the session: ok | challenge | logged_out | site_error | error
   bot.py show                     cart lines
   bot.py add 123456:2 234567:1    add products (product ID:quantity) to the cart as it is
   bot.py set 123456:2 234567:1    empty the cart, then add exactly these
@@ -32,10 +32,19 @@ Product IDs can change (a new pack, a delisted product). The bot keeps a catalog
 the shop's name, brand, category, size, price, last seen; filled from the cart and from the weekly check-table, which
 asks the shop's own search for 12 IDs at a time) and reports, without blocking the cart: a product whose shop name
 changed, and for an item that didn't land, whether its IDs still exist (out of stock) or are gone (404).
+The shop's search can still list a product whose page is gone, and adding such an ID puts another product into the
+cart (an unpredictable one). So an ID is "verified" when it lands in a cart or its page opens: a cart run opens the
+pages of unverified IDs before adding them (404 = skipped, reported as gone), check-table a few more per week; and
+after set/fill (the cart was emptied first) any line the bot didn't ask for is removed and reported.
 
 Stock: before adding, the bot asks the shop's search for the stock of every needed ID in your warehouse (STOCK_STORE)
 and skips IDs that are out of stock there: the shop accepts out-of-stock products into the cart and only checkout
 refuses them.
+
+Session and run log: a state other than ok is checked once more a minute later (a passing site hiccup isn't a
+logout); the page's HTTP status and title, and a screenshot of the last failure, show what the bot saw. Every run
+appends one line to /data/state/runs.jsonl: command, state, duration, error, the page, and when the shop's login
+cookie expires (the time only, never its value), so the log shows whether visits renew the session.
 
 Search fallback: when neither the product nor its approved replacements land, the bot searches the shop for the
 remembered English name and adds the best in-stock match by itself (same category, at most twice the price; brand,
@@ -66,11 +75,22 @@ SEARCH_QUOTA = "/data/state/search_quota.json"
 SEARCH_PER_RUN = 25                      # searches per run (cart fill or table check) ...
 SEARCH_PER_DAY = 100                     # ... and per day: a bug must not hammer the shop
 SEARCH_BATCH = 12                        # product IDs per search (the shop returns 12 results a page)
+# The search can list a product whose page is gone (404), and adding such an ID puts ANOTHER product into the cart.
+# So an ID counts as verified only when it landed in a cart or its page opened; check-table opens the pages of
+# unverified IDs (never verified first, then the oldest), a few per week.
+VERIFY_MAX_AGE = 42 * 86400              # a verification older than this needs a new one
+PAGE_CHECKS = 30                         # product pages check-table opens per run for that
+PAGE_CHECKS_FILL = 15                    # ... and a cart run, for the IDs it's about to add (a dead one = a stand-in)
 MAX_PRICE_RATIO = 2.0                    # a search replacement may cost at most twice the remembered price
 # The shop's search reports stock per warehouse (stockStatus_<N>). Set STOCK_STORE to the one that serves your
 # deliveries (find it: an item checkout says is out of stock is "Out of stock" only there). Empty: any warehouse.
 STOCK_STORE = os.environ.get("STOCK_STORE", "").strip()
 LOCK_FILE = "/data/state/lock"
+RUN_LOG = "/data/state/runs.jsonl"        # one JSON line per run (no personal data: no cart contents, no cookies)
+RUN_LOG_KEEP = 2000                      # lines kept (a few a day: years of history)
+FAILURE_SHOT = "/data/state/last_failure.png"   # what the cart page looked like on the last failed session check
+RETRY_PAUSE = 60                         # seconds before a failed session check is repeated once
+SESSION_COOKIE = "DW_Extranet"           # the shop's login cookie: only its expiry time is read
 PRODUCTS = "/data/products.yaml"
 LISTEN = ("127.0.0.1", 8099)
 PAUSE = 1.5            # seconds between requests: a person's pace, the shop asks crawlers to go slow
@@ -115,13 +135,48 @@ def session_state(page):
     return "logged_out"
 
 
-def open_cart(page):
-    page.goto(CART, wait_until="domcontentloaded", timeout=60000)
+# What the session checks of the current run saw (one run at a time: the lock file); safe_run logs it.
+RUN_INFO = {}
+
+
+def page_title(page):
     try:
-        page.wait_for_load_state("load", timeout=30000)
+        return " ".join(page.title().split())[:120]
     except Exception:
-        pass                  # trackers can keep "load" pending; the cart is in the HTML already
-    return session_state(page)
+        return None
+
+
+def open_cart(page):
+    """ok | logged_out | challenge | site_error (no answer or a server error). Anything but ok is checked once more
+    after RETRY_PAUSE: a site hiccup must not look like a logout."""
+    for attempt in (1, 2):
+        status, error = None, None
+        try:
+            r = page.goto(CART, wait_until="domcontentloaded", timeout=60000)
+            status = r.status if r else None
+            try:
+                page.wait_for_load_state("load", timeout=30000)
+            except Exception:
+                pass          # trackers can keep "load" pending; the cart is in the HTML already
+            state = "site_error" if status is None or status >= 500 else session_state(page)
+        except Exception as e:
+            state, error = "site_error", f"{type(e).__name__}: {e}"[:200]
+        RUN_INFO["page"] = {"http": status, "title": page_title(page), "attempts": attempt,
+                            **({"error": error} if error else {})}
+        try:
+            exp = next((c["expires"] for c in page.context.cookies(SHOP) if c["name"] == SESSION_COOKIE), None)
+            RUN_INFO["session_expires"] = int(exp) if exp and exp > 0 else None
+        except Exception:
+            pass
+        if state == "ok":
+            return state
+        if attempt == 1:
+            time.sleep(RETRY_PAUSE)
+    try:
+        page.screenshot(path=FAILURE_SHOT)
+    except Exception:
+        pass
+    return state
 
 
 def probe(page, pid):
@@ -137,28 +192,53 @@ def probe(page, pid):
 
 
 def load_catalog():
-    try:
-        with open(CATALOG) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
+    """The catalog, or its previous copy if the file is unreadable (the run log says so)."""
+    for path in (CATALOG, CATALOG + ".prev"):
+        try:
+            with open(path) as f:
+                data = json.load(f)
+            if path != CATALOG:
+                RUN_INFO["catalog"] = "restored from catalog.json.prev"
+            return data
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            note = f"{os.path.basename(path)} unreadable"
+            RUN_INFO["catalog"] = f'{RUN_INFO["catalog"]}; {note}' if RUN_INFO.get("catalog") else note
+    return {}
 
 
 def save_catalog(catalog):
+    """Atomic: written to a temporary file, then swapped in, so a crash never leaves half a catalog. The last good
+    version stays as catalog.json.prev; an unreadable one is kept as catalog.json.broken for a look."""
+    tmp = CATALOG + ".tmp"
     try:
-        with open(CATALOG, "w") as f:
+        with open(tmp, "w") as f:
             json.dump(catalog, f, ensure_ascii=False, indent=0)
+            f.flush()
+            os.fsync(f.fileno())
+        if os.path.exists(CATALOG):
+            try:
+                with open(CATALOG) as f:
+                    json.load(f)
+                os.replace(CATALOG, CATALOG + ".prev")
+            except ValueError:
+                os.replace(CATALOG, CATALOG + ".broken")
+        os.replace(tmp, CATALOG)
     except OSError:
         pass
 
 
-def remember(catalog, pid, name, key=None):
-    """Store the shop's name for an ID; return {"id", "key", "was", "now"} if it differs from the remembered one."""
+def remember(catalog, pid, name, key=None, verified=False):
+    """Store the shop's name for an ID (verified: it landed in the cart or its page opened); return {"id", "key",
+    "was", "now"} if the name differs from the remembered one."""
     name = " ".join((name or "").split())
     if not name:
         return None
     old = catalog.get(pid, {}).get("name")
-    catalog[pid] = {"name": name, "seen": int(time.time())}
+    catalog.setdefault(pid, {}).update(name=name, seen=int(time.time()))      # keeps brand, category, price, ...
+    if verified:
+        catalog[pid]["verified"] = int(time.time())
     if old and old.lower() != name.lower():
         return {"id": pid, "key": key, "was": old, "now": name}
     return None
@@ -269,13 +349,18 @@ class Searcher:
 def enrich(catalog, info, key=None):
     """Remember everything the search said about a product; returns a rename (see remember) or None."""
     change = remember(catalog, info["id"], info["name"], key)
-    catalog[info["id"]].update({k: info[k] for k in ("brand", "category", "size", "price", "heavy", "in_stock")})
+    # Only what the search did say: a missing brand or price must not wipe the one we know.
+    catalog[info["id"]].update({k: info[k] for k in ("brand", "category", "size", "price", "heavy", "in_stock")
+                                if info[k] is not None})
     return change
 
 
 # Words that say little about what a product is: a replacement must share the other ("key") words.
 GENERIC = {"fresh", "fat", "cheese", "organic", "traditional", "classic", "original", "natural", "light", "free",
-           "with", "and", "the", "of", "in", "pack", "family", "pcs", "cyprus", "authentic", "premium", "new", "pdo"}
+           "with", "and", "the", "of", "in", "pack", "family", "pcs", "cyprus", "authentic", "premium", "new", "pdo",
+           # how it's made or packed, not what it is: salted pistachios ≠ salted cashews
+           "roasted", "salted", "unsalted", "raw", "baked", "sliced", "slices", "chopped", "smoked", "dried", "frozen",
+           "plain", "whole", "mini", "large", "small", "medium", "extra", "prepacked", "flavour", "flavoured", "less"}
 
 
 def rank(ref, candidates, exclude):
@@ -381,7 +466,7 @@ def find_replacements(searcher, ref, exclude):
     return [], tried
 
 
-def search_replace(page, searcher, catalog, w, item):
+def search_replace(page, searcher, catalog, w, item, asked, avoid=()):
     """Nothing from the table landed: search the shop for the remembered name and add the best match (up to 3 tries).
     Sets item["search"] = {id, name, from, confident} or item["search_failed"] = quota | error | no_name | no_match."""
     ref = next((dict(catalog[i], id=i) for i in w["ids"] if catalog.get(i, {}).get("name")), None)
@@ -389,11 +474,12 @@ def search_replace(page, searcher, catalog, w, item):
         item["search_failed"] = "no_name"
         return
     try:
-        ranked, _ = find_replacements(searcher, ref, set(w["ids"]))
+        ranked, _ = find_replacements(searcher, ref, set(w["ids"]) | set(avoid))   # avoid: the shop's stand-ins
     except SearchUnavailable as e:
         item["search_failed"] = str(e)
         return
     for c in ranked[:3]:
+        asked.add(c["id"])
         page.evaluate(ADD_ITEMS, [ADD, [{"id": c["id"], "qty": w["qty"]}]])
         time.sleep(PAUSE)
         if open_cart(page) == "ok" and c["id"] in {l["id"] for l in page.evaluate(READ_CART)}:
@@ -402,6 +488,25 @@ def search_replace(page, searcher, catalog, w, item):
                                             "confident": c["confident"]})
             return
     item["search_failed"] = "no_match"
+
+
+def cart_total(lines):
+    return round(sum(float((l["price"] or "0").replace(",", ".")) for l in lines), 2)
+
+
+def remove_foreign(page, asked, swaps, catalog):
+    """The cart was emptied before the run, so a line the bot didn't ask for is the shop's substitution for a dead
+    ID: remove it. Returns [{id, name, instead: {id, key} or None}]; the replaced ID loses its verification."""
+    out = []
+    for l in page.evaluate(READ_CART):
+        if l["id"] not in asked:
+            page.evaluate(DELETE_LINE, l["line"])
+            time.sleep(PAUSE)
+            out.append({"id": l["id"], "name": l["name"], "instead": swaps.get(l["id"])})
+    for f in out:
+        if f["instead"] and f["instead"]["id"] in catalog:
+            catalog[f["instead"]["id"]]["verified"] = 0          # check-table opens its page first
+    return out
 
 
 def run(cmd, wanted=()):
@@ -433,27 +538,53 @@ def run(cmd, wanted=()):
                 out["renamed"] = [c for x in stock.values() if (c := enrich(catalog, x, keys.get(x["id"])))]
             # Per item: its IDs in table order, without those known to be out of stock in our warehouse.
             cand = [[i for i in w["ids"] if stock.get(i, {}).get("in_stock", True)] for w in wanted]
+            # An ID whose page is gone makes the shop put another product in the cart: before adding, open the
+            # pages of unverified IDs about to be tried (each item's first candidate; the next if that one is dead).
+            dead, opened, now = set(), 0, int(time.time())
+            for c in cand:
+                while c and opened < PAGE_CHECKS_FILL and \
+                        catalog.get(c[0], {}).get("verified", 0) < now - VERIFY_MAX_AGE and out["state"] == "ok":
+                    r, opened = probe(page, c[0]), opened + 1
+                    if r and not r["exists"]:
+                        dead.add(c.pop(0))
+                        continue
+                    if r:
+                        remember(catalog, c[0], r["name"], keys.get(c[0]), verified=True)
+                    break
+            out["pages_opened"] = opened
             tries, have = [0] * len(wanted), set()
+            asked, swaps = set(), {}            # every ID sent to the cart; foreign line → the ID it replaced
             todo = [i for i in range(len(wanted)) if cand[i]]
             # Add everything in one request; whatever didn't land, retry with the next candidate.
             while todo and out["state"] == "ok":
                 batch = [{"id": cand[i][tries[i]], "qty": wanted[i]["qty"]} for i in todo]
+                asked.update(b["id"] for b in batch)
                 page.evaluate(ADD_ITEMS, [ADD, batch])
                 time.sleep(PAUSE)
                 out["state"] = open_cart(page)
                 if out["state"] != "ok":
                     break
-                have = {l["id"] for l in page.evaluate(READ_CART)}
+                before, have = have, {l["id"] for l in page.evaluate(READ_CART)}
+                foreign = have - asked - before
+                missed = [i for i in todo if cand[i][tries[i]] not in have]
+                for f in foreign:              # one ID missing and one stranger: that's the substitution
+                    swaps[f] = ({"id": cand[missed[0]][tries[missed[0]]], "key": wanted[missed[0]]["key"]}
+                                if len(missed) == 1 and len(foreign) == 1 else None)
                 retry = []
                 for i in todo:
                     if cand[i][tries[i]] not in have and tries[i] + 1 < len(cand[i]):
                         tries[i] += 1
                         retry.append(i)
                 todo = retry
+            # The cart was emptied first (set, fill): any line not asked for is the shop's stand-in for a dead ID.
+            # Removed before the cart is read and before the search fallback (which must not take it for its find).
+            guard = cmd in ("set", "fill")
+            out["foreign"] = remove_foreign(page, asked, swaps, catalog) if guard and out["state"] == "ok" else []
             if out["state"] == "ok":
                 out["cart"] = page.evaluate(READ_CART)
-                out["total"] = round(sum(float((l["price"] or "0").replace(",", ".")) for l in out["cart"]), 2)
-                out["renamed"] += [c for l in out["cart"] if (c := remember(catalog, l["id"], l["name"], keys.get(l["id"])))]
+                out["total"] = cart_total(out["cart"])
+                out["renamed"] += [c for l in out["cart"]
+                                   if (c := remember(catalog, l["id"], l["name"], keys.get(l["id"]), verified=True))]
                 save_catalog(catalog)
             if wanted and out["state"] == "ok":
                 out["items"] = []
@@ -464,16 +595,19 @@ def run(cmd, wanted=()):
                             "id": pid if landed else None, "replaced": landed and pid != w["ids"][0]}
                     if not landed:
                         # Known to the search = exists (out of stock). The rest: open the product page (404 = gone).
-                        found = [(t, probe(page, t)) for t in w["ids"] if t not in stock]
-                        item["gone_ids"] = [t for t, r in found if r and not r["exists"]]
-                        all_gone = bool(found) and len(found) == len(w["ids"]) and len(item["gone_ids"]) == len(found)
+                        found = [(t, probe(page, t)) for t in w["ids"] if t not in stock and t not in dead]
+                        item["gone_ids"] = [t for t in w["ids"] if t in dead] + \
+                                           [t for t, r in found if r and not r["exists"]]
+                        all_gone = len(item["gone_ids"]) == len(w["ids"])
                         item["problem"] = "gone" if all_gone else "out_of_stock"
-                        search_replace(page, searcher, catalog, w, item)
+                        search_replace(page, searcher, catalog, w, item, asked, swaps)
                     out["items"].append(item)
-                if any(i.get("search") for i in out["items"]):
+                if guard and out["state"] == "ok":          # stand-ins for IDs the search fallback tried
+                    out["foreign"] += remove_foreign(page, asked, swaps, catalog)
+                if any(i.get("search") for i in out["items"]) or out["foreign"]:
                     out["state"] = open_cart(page)
                     out["cart"] = page.evaluate(READ_CART)
-                    out["total"] = round(sum(float((l["price"] or "0").replace(",", ".")) for l in out["cart"]), 2)
+                    out["total"] = cart_total(out["cart"])
                 save_catalog(catalog)
                 out["search"] = {"used": searcher.used, "unavailable": searcher.unavailable}
         finally:
@@ -484,8 +618,9 @@ def run(cmd, wanted=()):
 
 def check_table():
     """Every product ID in products.yaml: the shop's search (12 IDs per request) refreshes the catalog (name, brand,
-    category, size, price, stock); IDs the search doesn't return get their product page opened (404 = gone).
-    Doesn't touch the cart."""
+    category, size, price, stock). Product pages get opened (404 = gone) for IDs the search doesn't return, and for
+    up to PAGE_CHECKS IDs it does return but that nothing verified lately (not in a cart, page not opened within
+    VERIFY_MAX_AGE): never verified first, then the oldest. Doesn't touch the cart."""
     out = {"command": "check-table", "time": int(time.time()), "gone": [], "renamed": [], "checked": 0}
     with open(PRODUCTS) as f:
         data = yaml.safe_load(f) or {}
@@ -504,18 +639,27 @@ def check_table():
                     found.update({x["id"]: x for x in searcher(",".join(ids[n:n + SEARCH_BATCH]))})
                 except SearchUnavailable:
                     break                                   # the rest is checked page by page below
+            now = int(time.time())
+            stale = sorted((pid for pid in ids if pid in found
+                            and catalog.get(pid, {}).get("verified", 0) < now - VERIFY_MAX_AGE),
+                           key=lambda pid: catalog.get(pid, {}).get("verified", 0))
+            to_open = set(stale[:PAGE_CHECKS])
+            out["pages"] = {"opened": 0, "unverified_left": max(0, len(stale) - PAGE_CHECKS)}
             for key, pid in (pairs if out["state"] == "ok" else []):
                 out["checked"] += 1
                 if pid in found:
                     if c := enrich(catalog, found[pid], key):
                         out["renamed"].append(c)
-                    continue
+                    if pid not in to_open:
+                        continue
+                    to_open.discard(pid)                    # an ID listed under two keys: open its page once
                 r = probe(page, pid)
+                out["pages"]["opened"] += 1
                 if r is None:
                     continue                                # no answer: neither gone nor fine, try next week
                 if not r["exists"]:
-                    out["gone"].append({"key": key, "id": pid})
-                elif c := remember(catalog, pid, r["name"], key):
+                    out["gone"].append({"key": key, "id": pid, "in_search": pid in found})
+                elif (c := remember(catalog, pid, r["name"], key, verified=True)) and pid not in found:
                     out["renamed"].append(c)
             save_catalog(catalog)
             out["search"] = {"used": searcher.used, "unavailable": searcher.unavailable, "found": len(found)}
@@ -552,18 +696,55 @@ def suggest(texts):
     return out
 
 
+def read_state():
+    try:
+        with open(STATE_FILE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def log_run(entry):
+    """Append to the run log; keep its last RUN_LOG_KEEP lines."""
+    try:
+        with open(RUN_LOG, "a") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        if os.path.getsize(RUN_LOG) > 400 * RUN_LOG_KEEP:
+            with open(RUN_LOG) as f:
+                lines = f.readlines()[-RUN_LOG_KEEP:]
+            with open(RUN_LOG, "w") as f:
+                f.writelines(lines)
+    except OSError:
+        pass
+
+
 def safe_run(cmd, wanted=(), extra=None):
+    prev, started = read_state(), time.time()
+    RUN_INFO.clear()
     try:
         out = check_table() if cmd == "check-table" else suggest(extra.pop("texts")) if cmd == "suggest" \
             else run(cmd, wanted)
     except Exception as e:  # the browser is down, the page changed, ...
         out = {"command": cmd, "time": int(time.time()), "state": "error", "error": f"{type(e).__name__}: {e}"[:300]}
     out.update(extra or {})
+    expires = RUN_INFO.get("session_expires")
+    state = {k: out[k] for k in ("time", "state", "command", "error") if k in out}
+    state.update(session_expires=expires, page=RUN_INFO.get("page"))
     try:
         with open(STATE_FILE, "w") as f:
-            json.dump({k: out[k] for k in ("time", "state", "command") if k in out}, f)
+            json.dump(state, f)
     except OSError:
         pass
+    entry = dict(state, seconds=round(time.time() - started, 1))
+    if expires and prev.get("session_expires"):
+        entry["session_renewed"] = expires > prev["session_expires"] + 60   # the visit pushed the expiry further
+    if out.get("state") == "ok" and prev.get("state") not in (None, "ok"):
+        entry["recovered_from"] = prev.get("state")                        # e.g. the shop logged the bot back in
+    if "cart" in out:
+        entry.update(cart_lines=len(out["cart"]), total=out.get("total"))
+    if RUN_INFO.get("catalog"):
+        entry["catalog"] = RUN_INFO["catalog"]                             # the catalog file was unreadable
+    log_run(entry)
     return out
 
 
@@ -590,11 +771,7 @@ class Api(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path != "/state":
             return self.reply(404, {"error": "not found"})
-        try:
-            with open(STATE_FILE) as f:
-                return self.reply(200, json.load(f))
-        except (OSError, ValueError):
-            return self.reply(200, {"state": "unknown"})
+        return self.reply(200, read_state() or {"state": "unknown"})
 
     def do_POST(self):
         try:

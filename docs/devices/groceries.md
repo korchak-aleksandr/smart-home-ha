@@ -30,7 +30,11 @@ HA: sends the report ◄──────────────────�
   and doesn't hide that it's automated. When the shop asks for either, the session sensor changes, HA sends a
   notification, and you do it on the bot's screen (noVNC). The session then lasts: the shop's login cookie is set for
   about a week, the bot-check pass for much longer. Every 12 hours HA has the bot open the cart, which shows in time
-  when a login is due and keeps the login in use (it lasts a week from the last visit).
+  when a login is due and keeps the login in use. Whether a visit renews the login cookie is visible in
+  `sensor.grocery_bot_session_expires` (its expiry time; the value itself is never read).
+- **A hiccup isn't a logout.** When the cart page doesn't come back as logged in, the bot looks again a minute later,
+  and HA once more an hour later: only then does it ask you to log in. A page that doesn't load or answers with a
+  server error is `site_error`, not `logged_out`.
 - **Cart = exactly the list.** Each run empties the cart first, so use this shop account for the bot only.
   All products go in one request; whatever doesn't land (out of stock) is retried with the next approved replacement.
 - **Stock in your warehouse first.** The shop accepts out-of-stock products into the cart and only checkout refuses
@@ -119,7 +123,10 @@ the restart).
   number, `qty` from the table. Keep counts out of item names (`Cucumbers`, not `Cucumbers (4)`).
 - **Reminder:** Friday 10:00, to everyone in `groceries_notify`: update the list (tap: opens it in the HA app).
 - **Run:** on Saturday at the time in `input_datetime.groceries_cart_time` (local time), or any time: *Settings → Automations & scenes → Scripts → Groceries:
-  fill the shop cart*. Tap the report notification to open the cart in the shop.
+  fill the shop cart*. Tap the report notification to open the cart in the shop. The Saturday run skips when someone
+  filled the cart by hand since Friday (the script or the button: `input_datetime.groceries_last_manual_fill`; maybe
+  the order is already placed), and says so. If the shop's site or the bot
+  fails, it tries once more 10 minutes later before reporting the error.
 - **Report:** lines and total; *Replaced* (an approved replacement went in), *Not available* (out of stock, no
   replacement could be added), *No longer on the site* (every ID of the item returns 404: update `products.yaml`),
   *Add by hand* (not in `products.yaml`), *Check: … is now "…"* (the shop renamed a product; it was still added).
@@ -127,12 +134,28 @@ the restart).
 - **Product IDs change** (new packs, delisted products). The bot keeps `data/state/catalog.json` (ID → the shop's
   name, brand, category, size, price, stock, last seen). Every Friday at 18:00 `bot.py check-table` refreshes it from
   the shop's search, 12 IDs per request (about ten requests for a hundred IDs); only IDs the search doesn't return get
-  their product page opened (404 = gone). Problems only (gone IDs, renamed products) go to `groceries_notify_admin`.
-  The catalog is what the search fallback compares candidates with.
+  their product page opened (404 = gone). The search can still list a product whose page is gone, and adding such an
+  ID puts *another* product into the cart; so it also opens the pages of up to 30 IDs a week that nothing verified in
+  the last 6 weeks (an ID is verified when it lands in a cart or its page opens), never-verified first. Problems only
+  (gone IDs, renamed products) go to `groceries_notify_admin`.
+- **Dead IDs:** before adding, a cart run opens the pages of the IDs it's about to try that nothing verified lately
+  (up to 15 per run): a 404 is skipped (the next replacement or the search fallback steps in) and reported as gone.
+  As a last net, the cart is emptied before a run, so any line the bot didn't ask for is the shop's stand-in for a
+  dead ID: the bot removes it and the report says which item it replaced (check that ID in the table). The shop's
+  stand-in is unpredictable (it looks like the last product the session touched), so the page checks are the real
+  defence.
+  The catalog is what the search fallback compares candidates with. It's written atomically (a crash never leaves
+  half a file), the previous version stays as `catalog.json.prev` and is used if the file is unreadable (the run log
+  says so), and a search answer without a brand or price never wipes the known one.
 - **The page** (if you made one) can show the last report: `sensor.grocery_cart_report` (attribute `message`).
 - **Session sensor** `sensor.grocery_bot_session`: `ok`, `logged_out` (log in on the bot's screen), `challenge`
-  (tick the human check there), `error` (the browser is down or the shop's page changed: see
-  `docker logs grocery-bot` and run `bot.py status` by hand).
+  (tick the human check there), `site_error` (the shop's site didn't answer), `error` (the browser is down or the
+  shop's page changed). Its attributes: the error text, the page the bot saw (HTTP status, title) and
+  `session_expires`.
+- **Run log:** `data/state/runs.jsonl`, one line per run: command, state, duration, error, the page, the login
+  cookie's expiry and whether the visit renewed it, cart size and total (no products, no cookie values). The last
+  failed session check leaves a screenshot in `data/state/last_failure.png`. Grafana's *Grocery bot* row shows the
+  session history and when the login expires.
 
 Command line, inside the container (`docker exec grocery-bot python3 /app/bot.py ...`): `status`, `show`,
 `fill "rice 2" buckwheat`, `set 123456:2 234567:1` (by product ID), `add ...` (without emptying), `clear`,

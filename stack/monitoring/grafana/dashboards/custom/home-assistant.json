@@ -1915,6 +1915,11 @@
          "text": "error",
          "color": "red",
          "index": 3
+        },
+        "-3": {
+         "text": "site down",
+         "color": "orange",
+         "index": 4
         }
        }
       }
@@ -1970,11 +1975,11 @@
        },
        {
         "color": "orange",
-        "value": 25200
+        "value": 46800
        },
        {
         "color": "red",
-        "value": 46800
+        "value": 90000
        }
       ]
      },
@@ -1982,12 +1987,12 @@
     },
     "overrides": []
    },
-   "description": "HA has the bot open the shop every 6 hours. Older than that: the bot or its API is down."
+   "description": "HA has the bot open the shop every 12 hours. Older than that: the bot or its API is down."
   },
   {
    "id": 39,
    "type": "stat",
-   "title": "Last cart: lines",
+   "title": "Login expires in",
    "datasource": {
     "type": "prometheus",
     "uid": "victoriametrics"
@@ -1996,6 +2001,66 @@
     "x": 8,
     "y": 73,
     "w": 4,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "hass_sensor_timestamp_seconds{entity=\"sensor.grocery_bot_session_expires\"} - time()",
+     "instant": true,
+     "legendFormat": "__auto"
+    }
+   ],
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 86400
+       },
+       {
+        "color": "green",
+        "value": 172800
+       }
+      ]
+     },
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "description": "When the shop's login cookie runs out (its expiry time, read by the bot on each visit). A visit may push it further: see the history."
+  },
+  {
+   "id": 40,
+   "type": "stat",
+   "title": "Last cart: lines",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "victoriametrics"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 73,
+    "w": 3,
     "h": 4
    },
    "targets": [
@@ -2036,7 +2101,7 @@
    }
   },
   {
-   "id": 40,
+   "id": 41,
    "type": "stat",
    "title": "Last cart: total",
    "datasource": {
@@ -2044,9 +2109,9 @@
     "uid": "victoriametrics"
    },
    "gridPos": {
-    "x": 12,
+    "x": 15,
     "y": 73,
-    "w": 4,
+    "w": 3,
     "h": 4
    },
    "targets": [
@@ -2087,7 +2152,7 @@
    }
   },
   {
-   "id": 41,
+   "id": 42,
    "type": "stat",
    "title": "Last cart: not available",
    "datasource": {
@@ -2095,9 +2160,9 @@
     "uid": "victoriametrics"
    },
    "gridPos": {
-    "x": 16,
+    "x": 18,
     "y": 73,
-    "w": 4,
+    "w": 3,
     "h": 4
    },
    "targets": [
@@ -2143,7 +2208,7 @@
    "description": "List items for which neither the product nor an approved replacement could be added."
   },
   {
-   "id": 42,
+   "id": 43,
    "type": "stat",
    "title": "Last cart: not in the table",
    "datasource": {
@@ -2151,9 +2216,9 @@
     "uid": "victoriametrics"
    },
    "gridPos": {
-    "x": 20,
+    "x": 21,
     "y": 73,
-    "w": 4,
+    "w": 3,
     "h": 4
    },
    "targets": [
@@ -2199,7 +2264,7 @@
    "description": "List items products.yaml doesn't know: add them there."
   },
   {
-   "id": 43,
+   "id": 44,
    "type": "state-timeline",
    "title": "Shop session history",
    "datasource": {
@@ -2209,7 +2274,7 @@
    "gridPos": {
     "x": 0,
     "y": 77,
-    "w": 8,
+    "w": 6,
     "h": 8
    },
    "targets": [
@@ -2252,6 +2317,11 @@
          "text": "error",
          "color": "red",
          "index": 3
+        },
+        "-3": {
+         "text": "site down",
+         "color": "orange",
+         "index": 4
         }
        }
       }
@@ -2274,7 +2344,58 @@
    "description": "How long the shop keeps the bot logged in: the green stretches between logins."
   },
   {
-   "id": 44,
+   "id": 45,
+   "type": "timeseries",
+   "title": "Login expires in",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "victoriametrics"
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 77,
+    "w": 6,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "(hass_sensor_timestamp_seconds{entity=\"sensor.grocery_bot_session_expires\"} - time()) / 3600",
+     "legendFormat": "hours left"
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "desc"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 15,
+      "showPoints": "never",
+      "stacking": {
+       "mode": "none",
+       "group": "A"
+      },
+      "axisSoftMin": 0
+     },
+     "decimals": 0
+    },
+    "overrides": []
+   },
+   "description": "Rises when a visit renews the shop's login, falls otherwise: shows whether the 12-hourly checks keep the session alive."
+  },
+  {
+   "id": 46,
    "type": "timeseries",
    "title": "Cart runs",
    "datasource": {
@@ -2282,9 +2403,9 @@
     "uid": "victoriametrics"
    },
    "gridPos": {
-    "x": 8,
+    "x": 12,
     "y": 77,
-    "w": 8,
+    "w": 6,
     "h": 8
    },
    "targets": [
@@ -2340,7 +2461,7 @@
    }
   },
   {
-   "id": 45,
+   "id": 47,
    "type": "timeseries",
    "title": "Cart total",
    "datasource": {
@@ -2348,9 +2469,9 @@
     "uid": "victoriametrics"
    },
    "gridPos": {
-    "x": 16,
+    "x": 18,
     "y": 77,
-    "w": 8,
+    "w": 6,
     "h": 8
    },
    "targets": [

@@ -15,6 +15,17 @@
 #                                                             # keeps the list; a notify group, see the guide)
 #     groceries_notify_admin: notify.mobile_app_<your_phone>  # "log the bot in" requests: whoever opens its screen
 
+# When someone last filled the cart by hand (the button or the script): the Saturday run skips if that was since
+# Friday, e.g. the order is already placed and the cart is empty again.
+# A new helper starts at today 00:00: once after installing, set it to any past date (Settings → Entities → the
+# helper), or the next Saturday run would skip.
+input_datetime:
+  groceries_last_manual_fill:
+    name: "Groceries: last manual cart fill"
+    icon: mdi:cart-check
+    has_date: true
+    has_time: true
+
 rest_command:
   grocery_bot_fill:
     url: http://127.0.0.1:8099/fill
@@ -38,8 +49,9 @@ rest:
       - name: Grocery bot session
         unique_id: grocery_bot_session
         icon: mdi:cart-outline
-        value_template: "{{ value_json.state }}"   # ok | logged_out | challenge | error | unknown
-        json_attributes: [time, command]
+        value_template: "{{ value_json.state }}"   # ok | logged_out | challenge | site_error | error | unknown
+        # error text, the page the bot saw (HTTP status, title), when the shop's login cookie expires (epoch s)
+        json_attributes: [time, command, error, session_expires, page]
 
 # Numbers for the history in Grafana (stack/ha-packages/monitoring.yaml exports sensor.grocery_*).
 template:
@@ -47,14 +59,21 @@ template:
       - name: Grocery bot session code
         unique_id: grocery_bot_session_code
         icon: mdi:cart-check
-        # 1 logged in, 0 logged out, -1 human check asked, -2 bot error
-        state: "{{ {'ok': 1, 'logged_out': 0, 'challenge': -1, 'error': -2}[states('sensor.grocery_bot_session')] }}"
-        availability: "{{ states('sensor.grocery_bot_session') in ['ok', 'logged_out', 'challenge', 'error'] }}"
+        # 1 logged in, 0 logged out, -1 human check asked, -2 bot error, -3 the shop's site didn't answer
+        state: >-
+          {{ {'ok': 1, 'logged_out': 0, 'challenge': -1, 'error': -2, 'site_error': -3}[states('sensor.grocery_bot_session')] }}
+        availability: "{{ states('sensor.grocery_bot_session') in ['ok', 'logged_out', 'challenge', 'error', 'site_error'] }}"
       - name: Grocery bot last check
         unique_id: grocery_bot_last_check
         device_class: timestamp
         state: "{{ (state_attr('sensor.grocery_bot_session', 'time') | int) | timestamp_custom('%Y-%m-%dT%H:%M:%S%z') }}"
         availability: "{{ state_attr('sensor.grocery_bot_session', 'time') | int(0) > 0 }}"
+      # When the shop's login runs out unless a visit renews it (Grafana: does it get renewed?)
+      - name: Grocery bot session expires
+        unique_id: grocery_bot_session_expires
+        device_class: timestamp
+        state: "{{ (state_attr('sensor.grocery_bot_session', 'session_expires') | int) | timestamp_custom('%Y-%m-%dT%H:%M:%S%z') }}"
+        availability: "{{ state_attr('sensor.grocery_bot_session', 'session_expires') | int(0) > 0 }}"
   - triggers:
       - trigger: event
         event_type: groceries_cart_filled
@@ -95,6 +114,17 @@ script:
     description: "stack/ha-packages/groceries.yaml in the smart-home-ha repo"
     icon: mdi:cart-arrow-down
     mode: single
+    fields:
+      scheduled:
+        description: "The Saturday run (doesn't count as a manual fill)"
+        default: false
+        selector:
+          boolean:
+      quiet_on_error:
+        description: "No notification if the shop or the bot fails (the caller retries)"
+        default: false
+        selector:
+          boolean:
     sequence:
       - variables:
           lists: "{{ states.todo | map(attribute='entity_id') | select('match', 'todo\\.groceries') | list }}"
@@ -142,8 +172,19 @@ script:
           unknown: "{{ r['unknown'] | default([]) }}"
           # Texts: custom_templates/groceries_texts.jinja
           title: "{% from 'groceries_texts.jinja' import title %}{{ title() | trim }}"
+      - if: "{{ quiet_on_error | default(false) | bool and r.state in ['error', 'site_error'] }}"
+        then:
+          - stop: The run failed; the caller retries
+      - variables:
           message: >-
             {% from 'groceries_texts.jinja' import cart_report %}{{ cart_report(r, replaced, missing, unknown, gone, renamed, searched, search_failed) | trim }}
+      - if: "{{ r.state == 'ok' and not (scheduled | default(false) | bool) }}"
+        then:
+          - action: input_datetime.set_datetime
+            target:
+              entity_id: input_datetime.groceries_last_manual_fill
+            data:
+              timestamp: "{{ now().timestamp() }}"
       # For the history (sensors below → Grafana): only runs that reached the cart.
       - if: "{{ r.state == 'ok' }}"
         then:
@@ -201,10 +242,43 @@ automation:
       - condition: time
         weekday: sat
     actions:
+      # Someone filled the cart by hand since Friday (maybe already ordered and paid): nothing to do, just say so.
+      - variables:
+          manual: "{{ as_timestamp(states('input_datetime.groceries_last_manual_fill'), 0) }}"
+      - if: "{{ manual >= as_timestamp(today_at('00:00')) - 86400 }}"
+        then:
+          - variables:
+              title: "{% from 'groceries_texts.jinja' import title %}{{ title() | trim }}"
+              message: >-
+                {% from 'groceries_texts.jinja' import manual_done %}{{ manual_done(manual | timestamp_custom('%d.%m %H:%M')) | trim }}
+          - action: persistent_notification.create
+            data:
+              notification_id: groceries_cart
+              title: "{{ title }}"
+              message: "{{ message }}"
+          - action: !secret groceries_notify
+            data:
+              title: "{{ title }}"
+              message: "{{ message }}"
+          - stop: The cart was filled by hand since Friday
       - action: script.groceries_fill_cart
+        data:
+          scheduled: true
+          quiet_on_error: true
+      # The shop's site or the bot failed (the bot already retried once a minute later): one more try in 10 minutes,
+      # and this time the report goes out whatever happens.
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.grocery_bot_session
+      - if: "{{ states('sensor.grocery_bot_session') in ['error', 'site_error'] }}"
+        then:
+          - delay: "00:10:00"
+          - action: script.groceries_fill_cart
+            data:
+              scheduled: true
 
   # Opens the shop every 12 hours: shows in time when the session has to be renewed, and keeps it in use
-  # (the shop's login lasts a week from the last visit).
+  # (the shop's login cookie lasts a week; sensor.grocery_bot_session_expires shows whether visits renew it).
   - id: groceries_bot_check
     alias: "Groceries: check the shop session"
     description: "stack/ha-packages/groceries.yaml in the smart-home-ha repo"
@@ -247,16 +321,27 @@ automation:
               title: "{% from 'groceries_texts.jinja' import title %}{{ title() | trim }}"
               message: "{{ message }}"
 
+  # Asks a person only when it holds: the bot already looked twice a minute apart; HA looks again an hour later
+  # (a site hiccup or a short outage must not look like a logout).
   - id: groceries_bot_needs_login
     alias: "Groceries: ask to log the bot in"
     description: "stack/ha-packages/groceries.yaml in the smart-home-ha repo"
+    mode: single
     triggers:
       - trigger: state
         entity_id: sensor.grocery_bot_session
-        to: [logged_out, challenge]
+        to: [logged_out, challenge, site_error, error]
     actions:
+      - delay: "01:00:00"
+      - action: rest_command.grocery_bot_check
+        continue_on_error: true
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.grocery_bot_session
+      - condition: template
+        value_template: "{{ states('sensor.grocery_bot_session') in ['logged_out', 'challenge'] }}"
       - action: !secret groceries_notify_admin
         data:
           title: "{% from 'groceries_texts.jinja' import title %}{{ title() | trim }}"
           message: >-
-            {% from 'groceries_texts.jinja' import needs_login %}{{ needs_login(trigger.to_state.state) | trim }}
+            {% from 'groceries_texts.jinja' import needs_login %}{{ needs_login(states('sensor.grocery_bot_session')) | trim }}

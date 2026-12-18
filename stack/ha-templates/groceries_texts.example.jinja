@@ -33,13 +33,23 @@ Cart ready: {{ r.cart | count }} line{{ '' if r.cart | count == 1 else 's' }}, �
 {%- for c in renamed %}
 ✏️ Check: {{ c.key or c.id }} is now "{{ c.now }}" (was "{{ c.was }}").
 {%- endfor %}
+{%- for f in r.foreign | default([]) %}
+🚫 The shop put in "{{ f.name }}" instead of {{ ('"' ~ f.instead.key ~ '" (ID ' ~ f.instead.id ~ ')') if f.instead else 'a table product' }}: removed. That ID is probably dead: check the table.
+{%- endfor %}
 {%- elif r.state == 'logged_out' -%}
 The shop logged the bot out: log in on its screen, then run again.
 {%- elif r.state == 'challenge' -%}
 The shop asks to confirm you're human: do it on the bot's screen, then run again.
+{%- elif r.state == 'site_error' -%}
+The shop's site didn't answer (twice, a minute apart): run again later.
 {%- else -%}
 Grocery bot error: {{ r.error | default('unknown') }}
 {%- endif -%}
+{%- endmacro -%}
+
+{#- The Saturday run skipped: someone filled the cart by hand since Friday. at: when ("18.12 21:30"). -#}
+{%- macro manual_done(at) -%}
+The cart was filled by hand ({{ at }}): the scheduled run skipped.
 {%- endmacro -%}
 
 {#- Weekly check of products.yaml. r: r.state, r.checked, r.gone [{key, id}], r.renamed [{key, id, was, now}].
